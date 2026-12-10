@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { EvidencePreviewModal } from './components/common/EvidencePreviewModal';
 import { FullscreenCamModal } from './components/common/FullscreenCamModal';
@@ -7,13 +7,15 @@ import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { CamerasPage } from './components/pages/CamerasPage';
 import { EventsPage } from './components/pages/EventsPage';
-import { MapPage } from './components/pages/MapPage';
 import { OverviewPage } from './components/pages/OverviewPage';
 import { SettingsPage } from './components/pages/SettingsPage';
 import { VehiclesPage } from './components/pages/VehiclesPage';
 import { CameraDetailsPanel } from './components/panels/CameraDetailsPanel';
 import { FiltersPanel } from './components/panels/FiltersPanel';
 import { ArsasProvider, useArsas } from './context/ArsasContext';
+
+// The map library is large, so the Map page is loaded only when it is opened.
+const MapPage = lazy(() => import('./components/pages/MapPage'));
 
 const ArsasWorkspace: React.FC = () => {
   const { isAuthenticated, activeView, currentUser } = useArsas();
@@ -33,7 +35,11 @@ const ArsasWorkspace: React.FC = () => {
       case 'cams':
         return <CamerasPage />;
       case 'map':
-        return <MapPage />;
+        return (
+          <Suspense fallback={<p className="p-6 text-sm text-slate-600">Loading map…</p>}>
+            <MapPage />
+          </Suspense>
+        );
       case 'events':
         return <EventsPage />;
       case 'vehicles':
