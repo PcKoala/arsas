@@ -10,7 +10,6 @@ import {
   EventType,
   SimulatorSession,
   TrafficEvent,
-  UserProfile,
   UserRole,
   Vehicle,
   VehicleDetection,
@@ -39,27 +38,6 @@ export const EVENT_TYPE_IDS = {
 
 /** Event types counted as traffic violations on the Overview page. */
 export const VIOLATION_EVENT_TYPE_IDS: string[] = [EVENT_TYPE_IDS.speeding, EVENT_TYPE_IDS.wrongWay];
-
-export const ROLE_PROFILES: Record<UserRole, UserProfile> = {
-  Admin: {
-    name: 'Dewi Lestari',
-    role: 'Admin',
-    badgeId: 'ADM-001',
-    email: 'dewi.lestari@arsas.example',
-  },
-  Operator: {
-    name: 'Andi Saputra',
-    role: 'Operator',
-    badgeId: 'OPR-214',
-    email: 'andi.saputra@arsas.example',
-  },
-  Viewer: {
-    name: 'Rina Hartono',
-    role: 'Viewer',
-    badgeId: 'VWR-089',
-    email: 'rina.hartono@arsas.example',
-  },
-};
 
 export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
   Admin: 'Full access, including all settings.',

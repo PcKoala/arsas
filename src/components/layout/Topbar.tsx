@@ -1,7 +1,6 @@
 import React from 'react';
 import { LogOut, Menu } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { UserRole } from '../../types/arsas';
 
 const EMBLEM_URL = `${import.meta.env.BASE_URL}arsas-emblem.svg`;
 import { SimulatedLabel } from '../ui';
@@ -10,10 +9,9 @@ interface TopbarProps {
   onToggleSidebar: () => void;
 }
 
-const ROLES: UserRole[] = ['Admin', 'Operator', 'Viewer'];
 
 export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
-  const { currentUser, switchRole, logout, activeSession, openSettings } = useArsas();
+  const { currentUser, logout, activeSession, openSettings } = useArsas();
   const canManageSim = currentUser.role === 'Admin' || currentUser.role === 'Operator';
 
   return (
@@ -38,7 +36,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
         <SimulatedLabel className="ml-1 hidden md:inline-flex" />
       </div>
 
-      {/* Right: simulation status, demo role switcher, user, sign out */}
+      {/* Right: simulation status, user, sign out */}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -54,23 +52,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
           {activeSession ? 'Simulation running' : 'Simulation stopped'}
         </button>
 
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          <span className="hidden sm:inline">Demo role</span>
-          <select
-            value={currentUser.role}
-            onChange={(e) => switchRole(e.target.value as UserRole)}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-800 focus:border-navy-600 focus:outline-none"
-            aria-label="Demo: switch role"
-          >
-            {ROLES.map((role) => (
-              <option key={role} value={role}>
-                {role}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="hidden border-l border-slate-200 pl-3 text-right leading-tight lg:block">
+        <div className="hidden text-right leading-tight sm:block">
           <div className="text-sm font-medium text-slate-900">{currentUser.name}</div>
           <div className="text-xs text-slate-600">
             {currentUser.role} · {currentUser.badgeId}

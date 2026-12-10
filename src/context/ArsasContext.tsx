@@ -10,7 +10,6 @@ import {
   EVENT_TYPE_IDS,
   INITIAL_SEEK_MS,
   ROLE_DESCRIPTIONS,
-  ROLE_PROFILES,
   TIMELINE_END_MS,
   TIMELINE_START_MS,
   initialCameraLocations,
@@ -23,6 +22,7 @@ import {
   initialVehicleTypes,
   initialVehicles,
 } from '../data/mockData';
+import { DEMO_ACCOUNTS } from '../config/demoAccounts';
 import {
   Camera,
   CameraLocation,
@@ -51,9 +51,9 @@ interface ArsasContextValue {
   // Auth & RBAC
   isAuthenticated: boolean;
   currentUser: UserProfile;
-  login: (role: UserRole, customName?: string) => void;
+  /** Signs in with a verified demo account profile; the profile decides the role. */
+  login: (profile: UserProfile) => void;
   logout: () => void;
-  switchRole: (role: UserRole) => void;
 
   // Navigation
   activeView: NavView;
@@ -188,7 +188,7 @@ function nextId(prefix: string, existingIds: string[]): string {
 
 export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(ROLE_PROFILES.Admin);
+  const [currentUser, setCurrentUser] = useState<UserProfile>(DEMO_ACCOUNTS[0].profile);
   const [activeView, setActiveViewState] = useState<NavView>('overview');
   const [eventsTab, setEventsTab] = useState<EventsTab>('log');
   const [settingsTab, setSettingsTabState] = useState<SettingsTab>('cameras');
@@ -241,17 +241,14 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const login = useCallback(
-    (role: UserRole, customName?: string) => {
-      const profile = ROLE_PROFILES[role];
-      setCurrentUser({
-        ...profile,
-        name: customName && customName.trim() ? customName.trim() : profile.name,
-      });
+    (profile: UserProfile) => {
+      const { role } = profile;
+      setCurrentUser(profile);
       setActiveViewState('overview');
       setSettingsTabState(defaultSettingsTab(role));
       setIsAuthenticated(true);
       addToast({
-        title: `Signed in as ${role}`,
+        title: `Signed in as ${profile.name} (${role})`,
         description: ROLE_DESCRIPTIONS[role],
         variant: 'info',
       });
@@ -267,22 +264,6 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setEvidenceDetectionId(null);
     setIsAuthenticated(false);
   }, []);
-
-  const switchRole = useCallback(
-    (role: UserRole) => {
-      setCurrentUser(ROLE_PROFILES[role]);
-      setActiveViewState((prev) => (isViewAllowedForRole(prev, role) ? prev : 'overview'));
-      setSettingsTabState((prev) =>
-        isSettingsTabAllowed(prev, role) ? prev : defaultSettingsTab(role),
-      );
-      addToast({
-        title: `Switched to ${role} (demo)`,
-        description: ROLE_DESCRIPTIONS[role],
-        variant: 'info',
-      });
-    },
-    [addToast],
-  );
 
   const setActiveView = useCallback(
     (view: NavView) => {
@@ -930,7 +911,6 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     currentUser,
     login,
     logout,
-    switchRole,
     activeView,
     setActiveView,
     eventsTab,
