@@ -50,6 +50,9 @@ import { formatTimeHms, toLocalIso } from '../utils/formatters';
 interface ArsasContextValue {
   // Auth & RBAC
   isAuthenticated: boolean;
+  /** True right after a successful sign-in until the intro has played (never after a refresh). */
+  showIntro: boolean;
+  dismissIntro: () => void;
   currentUser: UserProfile;
   /** Signs in with a verified demo account profile; the profile decides the role. */
   login: (profile: UserProfile) => void;
@@ -188,6 +191,8 @@ function nextId(prefix: string, existingIds: string[]): string {
 
 export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [showIntro, setShowIntro] = useState(false);
+  const dismissIntro = useCallback(() => setShowIntro(false), []);
   const [currentUser, setCurrentUser] = useState<UserProfile>(DEMO_ACCOUNTS[0].profile);
   const [activeView, setActiveViewState] = useState<NavView>('overview');
   const [eventsTab, setEventsTab] = useState<EventsTab>('log');
@@ -247,6 +252,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveViewState('overview');
       setSettingsTabState(defaultSettingsTab(role));
       setIsAuthenticated(true);
+      setShowIntro(true);
       addToast({
         title: `Signed in as ${profile.name} (${role})`,
         description: ROLE_DESCRIPTIONS[role],
@@ -263,6 +269,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setFullscreenModalOpen(false);
     setEvidenceDetectionId(null);
     setIsAuthenticated(false);
+    setShowIntro(false);
   }, []);
 
   const setActiveView = useCallback(
@@ -908,6 +915,8 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const value: ArsasContextValue = {
     isAuthenticated,
+    showIntro,
+    dismissIntro,
     currentUser,
     login,
     logout,

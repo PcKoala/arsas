@@ -3,6 +3,7 @@ import { LoginScreen } from './components/auth/LoginScreen';
 import { EvidencePreviewModal } from './components/common/EvidencePreviewModal';
 import { FullscreenCamModal } from './components/common/FullscreenCamModal';
 import { ToastContainer } from './components/common/ToastContainer';
+import { IntroOverlay } from './components/layout/IntroOverlay';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
 import { CamerasPage } from './components/pages/CamerasPage';
@@ -70,6 +71,9 @@ const ArsasWorkspace: React.FC = () => {
       <FullscreenCamModal />
       <EvidencePreviewModal />
       <ToastContainer />
+
+      {/* Short emblem intro, shown only right after signing in */}
+      <IntroOverlay />
     </div>
   );
 };

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ARSAS emblem">
+  <title>ARSAS emblem</title>
+  <!-- Original geometric eagle head in profile for ARSAS. Light variant for dark (navy) backgrounds. -->
+  <path fill="#dbe4ef" d="M7 61 L13 51 L4 49 L13 42 L3 38 L14 32 L17 23 L29 16 L44 14 L51 18 L58 20 L62 27 L59 39 L56 32 L47 33 L41 32 L37 39 L29 48 L25 61 Z"/>
+  <path fill="#ffffff" d="M17 23 L29 16 L27 22 L23 37 L14 32 Z"/>
+  <path fill="#b9c8db" d="M27 22 L41 26 L41 32 L37 39 L29 48 L23 37 Z"/>
+  <path fill="#a3b5cc" d="M27 22 L44 14 L51 18 L41 26 Z"/>
+  <path fill="#c9d6e6" d="M51 18 L58 20 L62 27 L59 39 L56 32 L47 33 L41 32 L41 26 Z"/>
+  <path fill="#ffffff" d="M51 18 L58 20 L53 23 Z"/>
+  <path fill="#ffffff" d="M41 30 L56 32 L47 33 L41 32 Z"/>
+  <path fill="#d4af37" d="M28 22.6 L38.5 25.4 L39.2 24.4 Z"/>
+  <path fill="#d4af37" d="M38.6 27.2 L41.6 26.2 L42.4 29 L39.4 30 Z"/>
+</svg>
