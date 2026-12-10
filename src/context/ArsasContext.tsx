@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  EVENT_TYPE_IDS,
   INITIAL_SEEK_MS,
   ROLE_PROFILES,
   TIMELINE_END_MS,
@@ -38,7 +39,7 @@ import {
   VehicleDetection,
   VehicleType,
 } from '../types/arsas';
-import { formatTimeHms } from '../utils/formatters';
+import { formatTimeHms, toLocalIso } from '../utils/formatters';
 
 interface ArsasContextValue {
   // Auth & RBAC
@@ -593,12 +594,12 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const startSimulationSession = useCallback(
     (sessionName: string) => {
-      const nowIso = new Date(seekTimeMs).toISOString().slice(0, 19);
+      const nowIso = toLocalIso(seekTimeMs);
       const id = nextId(
         'SES',
         simulatorSessions.map((s) => s.id),
       );
-      const trimmed = sessionName.trim() || `Live Corridor Audit #${id.replace('SES-', '')}`;
+      const trimmed = sessionName.trim() || `Simulation #${id.replace('SES-', '')}`;
       setSimulatorSessions((prev) => [
         {
           id,
@@ -622,7 +623,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const stopSimulationSession = useCallback(
     (sessionId: string) => {
-      const nowIso = new Date(seekTimeMs).toISOString().slice(0, 19);
+      const nowIso = toLocalIso(seekTimeMs);
       setSimulatorSessions((prev) =>
         prev.map((s) =>
           s.id === sessionId ? { ...s, status: 'stopped', endTime: nowIso } : s,
@@ -652,7 +653,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const sampleVehicle = vehicles[Math.floor(Math.random() * vehicles.length)];
     const sampleType =
-      vehicleTypes.find((vt) => vt.id === sampleVehicle?.vehicleTypeId)?.typeName ?? 'Sedan';
+      vehicleTypes.find((vt) => vt.id === sampleVehicle?.vehicleTypeId)?.typeName ?? 'Car';
     const isOverspeed = Math.random() > 0.35;
     const speed = isOverspeed
       ? targetCam.speedLimitKmh + Math.floor(12 + Math.random() * 28)
@@ -662,7 +663,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       TIMELINE_END_MS - 60_000,
       Math.max(TIMELINE_START_MS + 60_000, seekTimeMs + 15_000),
     );
-    const isoTime = new Date(eventTimeMs).toISOString().slice(0, 19);
+    const isoTime = toLocalIso(eventTimeMs);
     const detId = nextId(
       'DET',
       vehicleDetections.map((d) => d.id),
@@ -672,14 +673,14 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       trafficEvents.map((e) => e.id),
     );
 
-    const plate = sampleVehicle?.simulatedIdentifier ?? 'CA-9Z410';
+    const plate = sampleVehicle?.simulatedIdentifier ?? 'B 1001 SIM';
     const newDetection: VehicleDetection = {
       id: detId,
       cameraId: targetCam.id,
       licensePlate: plate,
       vehicleType: sampleType,
-      brand: sampleVehicle?.brand ?? 'Audi',
-      model: sampleVehicle?.model ?? 'A4',
+      brand: sampleVehicle?.brand ?? 'Toyota',
+      model: sampleVehicle?.model ?? 'Avanza',
       color: sampleVehicle?.color ?? 'Black',
       detectionTime: isoTime,
       travelDirection: Math.random() > 0.5 ? 'Northbound' : 'Southbound',
@@ -689,9 +690,11 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       sessionId: activeSession.id,
     };
 
-    const overspeedType = eventTypes.find((et) => et.typeName === 'Overspeed') ?? eventTypes[0];
+    const overspeedType =
+      eventTypes.find((et) => et.id === EVENT_TYPE_IDS.speeding) ?? eventTypes[0];
     const normalType =
-      eventTypes.find((et) => et.typeName === 'Vehicle Detected') ?? eventTypes[0];
+      eventTypes.find((et) => et.id === EVENT_TYPE_IDS.vehiclePassed) ?? eventTypes[0];
+    if (!overspeedType || !normalType) return;
     const chosenType = isOverspeed ? overspeedType : normalType;
 
     const newEvent: TrafficEvent = {
@@ -700,8 +703,8 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cameraId: targetCam.id,
       eventTypeId: chosenType.id,
       description: isOverspeed
-        ? `[SIM] ${plate} clocked at ${speed} km/h in ${targetCam.speedLimitKmh} km/h zone.`
-        : `[SIM] ${plate} detected passing ${targetCam.cameraName} at ${speed} km/h.`,
+        ? `(Simulated) ${plate} recorded at ${speed} km/h in a ${targetCam.speedLimitKmh} km/h zone.`
+        : `(Simulated) ${plate} passed ${targetCam.cameraName} at ${speed} km/h.`,
       eventTime: isoTime,
     };
 
@@ -711,7 +714,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setSeekTimeMs(eventTimeMs);
 
     addToast({
-      title: isOverspeed ? 'Simulated Overspeed Alert' : 'Simulated Detection Logged',
+      title: isOverspeed ? 'Simulated speeding event added' : 'Simulated vehicle added',
       description: `${plate} • ${speed} km/h @ ${targetCam.cameraName}`,
       variant: isOverspeed ? 'warning' : 'info',
     });
@@ -734,20 +737,20 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setCameras((prev) => prev.map((c) => (c.id === cameraId ? { ...c, status } : c)));
 
       if (status === 'offline' && target) {
-        const offlineType = eventTypes.find((et) => et.typeName === 'Camera Offline');
+        const offlineType = eventTypes.find((et) => et.id === EVENT_TYPE_IDS.cameraOffline);
         if (offlineType) {
           const evId = nextId(
             'EV',
             trafficEvents.map((e) => e.id),
           );
-          const isoTime = new Date(seekTimeMs).toISOString().slice(0, 19);
+          const isoTime = toLocalIso(seekTimeMs);
           setTrafficEvents((prev) => [
             {
               id: evId,
               detectionId: null,
               cameraId,
               eventTypeId: offlineType.id,
-              description: `${target.cameraName} manually marked Offline during inspection.`,
+              description: `${target.cameraName} was marked offline by staff.`,
               eventTime: isoTime,
             },
             ...prev,

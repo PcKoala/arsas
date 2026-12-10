@@ -1,14 +1,39 @@
 @import "tailwindcss";
 
+/* Navy accent palette used for primary actions, active navigation and focus rings. */
+@theme {
+  --color-navy-50: #eef2f8;
+  --color-navy-100: #d8e1ee;
+  --color-navy-200: #b3c4dc;
+  --color-navy-500: #3b5f8f;
+  --color-navy-600: #2a4a75;
+  --color-navy-700: #1e3a5f;
+  --color-navy-800: #172e4b;
+  --color-navy-900: #0f2035;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, "Liberation Mono",
+    monospace;
+}
+
 @layer base {
   :root {
-    color-scheme: dark;
+    color-scheme: light;
   }
 
+  html,
   body {
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background-color: #020617;
-    color: #f1f5f9;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  /* Visible keyboard focus everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-navy-500);
+    outline-offset: 2px;
   }
 }
 
@@ -16,32 +41,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom sleek dark VMS scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* MapLibre: keep popups and attribution in the app's type scale. */
+.maplibregl-popup-content {
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: var(--font-sans);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.15);
 }
 
-::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(71, 85, 105, 0.7);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(56, 189, 248, 0.6);
-}
-
-/* Subtle HUD scanline overlay */
-.hud-scanlines {
-  background-image: repeating-linear-gradient(
-    to bottom,
-    rgba(255, 255, 255, 0.025) 0px,
-    rgba(255, 255, 255, 0.025) 1px,
-    transparent 1px,
-    transparent 3px
-  );
+.maplibregl-ctrl-attrib {
+  font-size: 12px;
 }

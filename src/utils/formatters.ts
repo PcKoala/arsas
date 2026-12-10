@@ -1,93 +1,142 @@
 import { CameraStatus, EventSeverity } from '../types/arsas';
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function toDate(isoOrMs: string | number): Date {
+  return new Date(isoOrMs);
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** 08:04:18 */
 export function formatTimeHms(isoOrMs: string | number): string {
-  const date = typeof isoOrMs === 'number' ? new Date(isoOrMs) : new Date(isoOrMs);
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  const ss = String(date.getSeconds()).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+  const d = toDate(isoOrMs);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+/** 10 Dec 2026 */
+export function formatDate(isoOrMs: string | number): string {
+  const d = toDate(isoOrMs);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** 10 Dec 2026, 08:04:18 */
 export function formatDateTime(isoOrMs: string | number): string {
-  const date = typeof isoOrMs === 'number' ? new Date(isoOrMs) : new Date(isoOrMs);
-  const yyyy = date.getFullYear();
-  const mon = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  return `${yyyy}-${mon}-${dd} ${formatTimeHms(date.getTime())}`;
+  return `${formatDate(isoOrMs)}, ${formatTimeHms(isoOrMs)}`;
 }
 
-export function getStatusStyles(status: CameraStatus): {
+/**
+ * Local timestamp without timezone suffix ("2026-12-10T08:04:18"), the same format as the
+ * seed data. Do not use toISOString() for this: it converts to UTC and shifts the time.
+ */
+export function toLocalIso(ms: number): string {
+  const d = new Date(ms);
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+}
+
+/** Same calendar day in local time. */
+export function isSameDay(a: string | number, b: string | number): boolean {
+  const da = toDate(a);
+  const db = toDate(b);
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
+export interface StatusStyle {
   label: string;
   dotClass: string;
   badgeClass: string;
-} {
+  hex: string;
+}
+
+/** Camera status: green = online, amber = maintenance, red = offline. */
+export function getStatusStyles(status: CameraStatus): StatusStyle {
   switch (status) {
     case 'online':
       return {
         label: 'Online',
-        dotClass: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)]',
-        badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        dotClass: 'bg-green-600',
+        badgeClass: 'bg-green-50 text-green-800 border-green-200',
+        hex: '#16a34a',
       };
     case 'maintenance':
       return {
-        label: 'Maintenance',
-        dotClass: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]',
-        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        label: 'Under maintenance',
+        dotClass: 'bg-amber-500',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+        hex: '#d97706',
       };
     case 'offline':
       return {
         label: 'Offline',
-        dotClass: 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]',
-        badgeClass: 'bg-red-500/15 text-red-300 border-red-500/30',
+        dotClass: 'bg-red-600',
+        badgeClass: 'bg-red-50 text-red-800 border-red-200',
+        hex: '#dc2626',
       };
   }
 }
 
-export function getSeverityStyles(severity: EventSeverity): {
+export interface SeverityStyle {
   label: string;
   dotClass: string;
   badgeClass: string;
   markerBg: string;
-} {
+  needsAction: boolean;
+}
+
+/** Event severity: red for critical/high, amber for medium, neutral grey for low. */
+export function getSeverityStyles(severity: EventSeverity): SeverityStyle {
   switch (severity) {
     case 'low':
       return {
         label: 'Low',
-        dotClass: 'bg-sky-400',
-        badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-        markerBg: '#38bdf8',
+        dotClass: 'bg-slate-400',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        markerBg: '#94a3b8',
+        needsAction: false,
       };
     case 'medium':
       return {
         label: 'Medium',
-        dotClass: 'bg-amber-400',
-        badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-        markerBg: '#fbbf24',
+        dotClass: 'bg-amber-500',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+        markerBg: '#d97706',
+        needsAction: false,
       };
     case 'high':
       return {
         label: 'High',
-        dotClass: 'bg-orange-500',
-        badgeClass: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
-        markerBg: '#f97316',
+        dotClass: 'bg-red-500',
+        badgeClass: 'bg-red-50 text-red-700 border-red-200',
+        markerBg: '#ef4444',
+        needsAction: true,
       };
     case 'critical':
       return {
         label: 'Critical',
-        dotClass: 'bg-red-500',
-        badgeClass: 'bg-red-500/20 text-red-300 border-red-500/40',
-        markerBg: '#ef4444',
+        dotClass: 'bg-red-700',
+        badgeClass: 'bg-red-700 text-white border-red-700',
+        markerBg: '#b91c1c',
+        needsAction: true,
       };
   }
 }
 
+/** Swatch colour for a vehicle colour name (used for the small colour dot only). */
 export function getColorHex(colorName: string): string {
   const lower = colorName.toLowerCase();
   if (lower.includes('black') || lower.includes('charcoal')) return '#1e293b';
-  if (lower.includes('white')) return '#f8fafc';
-  if (lower.includes('silver') || lower.includes('gray') || lower.includes('slate')) return '#94a3b8';
+  if (lower.includes('white')) return '#ffffff';
+  if (lower.includes('silver') || lower.includes('gray') || lower.includes('grey') || lower.includes('slate'))
+    return '#94a3b8';
   if (lower.includes('red')) return '#dc2626';
-  if (lower.includes('navy') || lower.includes('blue')) return '#2563eb';
+  if (lower.includes('navy') || lower.includes('blue')) return '#1e40af';
   if (lower.includes('green')) return '#15803d';
-  return '#38bdf8';
+  return '#64748b';
 }
