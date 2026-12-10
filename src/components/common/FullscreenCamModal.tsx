@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Download, Pause, Play } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { formatDate, formatTimeHms, nearestTo } from '../../utils/formatters';
+import { formatDate, formatTimeHms } from '../../utils/formatters';
 import { Button, Modal, SeverityBadge, StatusBadge } from '../ui';
 import { CameraVideoFeed } from './CameraVideoFeed';
 
@@ -15,7 +15,6 @@ export const FullscreenCamModal: React.FC = () => {
     isPlaying,
     togglePlay,
     triggerSnapshot,
-    vehicleDetections,
     trafficEvents,
     eventTypes,
     jumpToEvent,
@@ -27,18 +26,6 @@ export const FullscreenCamModal: React.FC = () => {
       .filter((ev) => ev.cameraId === focusedCamera.id)
       .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
   }, [focusedCamera, trafficEvents]);
-
-  const nearestDetection = useMemo(
-    () =>
-      focusedCamera
-        ? nearestTo(
-            vehicleDetections.filter((d) => d.cameraId === focusedCamera.id),
-            seekTimeMs,
-            (d) => d.detectionTime,
-          )
-        : undefined,
-    [focusedCamera, vehicleDetections, seekTimeMs],
-  );
 
   if (!isFullscreenModalOpen || !focusedCamera) return null;
   const location = cameraLocations.find((l) => l.id === focusedCamera.locationId);
@@ -71,9 +58,7 @@ export const FullscreenCamModal: React.FC = () => {
             camera={focusedCamera}
             location={location}
             currentTimeMs={seekTimeMs}
-            activeDetection={nearestDetection}
             size="fullscreen"
-            isPlaying={isPlaying}
           />
           <dl className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
             <div>

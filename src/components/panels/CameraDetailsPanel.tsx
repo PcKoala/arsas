@@ -13,8 +13,6 @@ export const CameraDetailsPanel: React.FC = () => {
     focusedCamera,
     cameraLocations,
     seekTimeMs,
-    isPlaying,
-    vehicleDetections,
     trafficEvents,
     eventTypes,
     triggerSnapshot,
@@ -22,10 +20,6 @@ export const CameraDetailsPanel: React.FC = () => {
     jumpToEvent,
   } = useArsas();
 
-  const camDetections = useMemo(
-    () => (focusedCamera ? vehicleDetections.filter((d) => d.cameraId === focusedCamera.id) : []),
-    [focusedCamera, vehicleDetections],
-  );
   const camEvents = useMemo(
     () =>
       focusedCamera
@@ -36,7 +30,6 @@ export const CameraDetailsPanel: React.FC = () => {
     [focusedCamera, trafficEvents],
   );
 
-  const nearestDetection = nearestTo(camDetections, seekTimeMs, (d) => d.detectionTime);
   const nearestEventCandidate = nearestTo(camEvents, seekTimeMs, (e) => e.eventTime);
   const nearestEvent =
     nearestEventCandidate &&
@@ -61,10 +54,7 @@ export const CameraDetailsPanel: React.FC = () => {
             camera={focusedCamera}
             location={location}
             currentTimeMs={seekTimeMs}
-            activeDetection={nearestDetection}
-            activeEvent={nearestEvent}
             size="focus"
-            isPlaying={isPlaying}
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <Button

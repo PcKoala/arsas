@@ -1,9 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { VehicleDetection } from '../../types/arsas';
 import { CameraVideoFeed } from '../common/CameraVideoFeed';
-import { nearestTo } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import { PlaybackBar } from '../panels/PlaybackBar';
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from '../ui';
@@ -27,8 +25,6 @@ export const CamerasPage: React.FC = () => {
     isCameraPanelOpen,
     openCameraDetails,
     seekTimeMs,
-    isPlaying,
-    vehicleDetections,
     filteredEvents,
     resetAllFilters,
   } = useArsas();
@@ -45,20 +41,6 @@ export const CamerasPage: React.FC = () => {
   const firstIndex = (currentPage - 1) * pageSize;
   const pageCameras = filteredCameras.slice(firstIndex, firstIndex + pageSize);
 
-  const nearestByCamera = useMemo(() => {
-    const map = new Map<string, VehicleDetection | undefined>();
-    cameras.forEach((cam) => {
-      map.set(
-        cam.id,
-        nearestTo(
-          vehicleDetections.filter((d) => d.cameraId === cam.id),
-          seekTimeMs,
-          (d) => d.detectionTime,
-        ),
-      );
-    });
-    return map;
-  }, [cameras, vehicleDetections, seekTimeMs]);
 
   return (
     <div>
@@ -118,9 +100,7 @@ export const CamerasPage: React.FC = () => {
                     camera={cam}
                     location={location}
                     currentTimeMs={seekTimeMs}
-                    activeDetection={nearestByCamera.get(cam.id)}
                     size="card"
-                    isPlaying={isPlaying}
                   />
                   <div className="mt-3 flex items-start justify-between gap-2">
                     <div className="min-w-0">

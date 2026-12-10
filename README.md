@@ -35,14 +35,22 @@ account decides the role; there is no role picker.
 > They are not a security measure. A real deployment needs server-side
 > authentication and authorisation.
 
-## Camera video
+## Camera view
 
-- Cameras without a stream address play local sample footage from
-  `public/videos/` (`sample-1.mp4` required, `sample-2.mp4` and `sample-3.mp4`
-  optional). See [`public/videos/README.md`](public/videos/README.md).
+- Cameras without a stream address show an **animated traffic simulation**
+  (canvas, no video files), labelled "Simulation". The scene depends on the
+  location type: toll road, toll gate, intersection (main road), school zone or
+  port. Each camera has its own traffic.
+- When a vehicle crosses the detection line it is boxed with a demo plate and
+  speed; the box is red only if it is over the camera's speed limit.
+- Offline cameras show "Feed unavailable"; cameras under maintenance show that.
+- The simulation only animates while it is on screen and the tab is visible.
+  With "reduce motion" turned on it shows a still picture that updates every
+  few seconds.
 - An Admin can set a stream address (HLS `.m3u8` or MP4) per camera in
-  Settings → Cameras. Only use streams you operate or are authorised to use.
-  Simulated readings are never drawn over a real stream.
+  Settings → Cameras. A stream is shown as-is with only a "Live stream" label;
+  nothing simulated is ever drawn over it. Only use streams you operate or are
+  authorised to use.
 
 ## Map
 
