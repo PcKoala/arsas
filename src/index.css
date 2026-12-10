@@ -52,3 +52,22 @@
 .maplibregl-ctrl-attrib {
   font-size: 12px;
 }
+
+/* Login page background emblem: starts at 25% and settles at 6%, once. */
+.login-emblem {
+  opacity: 0.06;
+  animation: login-emblem-fade 1.5s ease-out 1 both;
+}
+@keyframes login-emblem-fade {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.06;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-emblem {
+    animation: none;
+  }
+}

@@ -1,7 +1,9 @@
 import React from 'react';
-import { LogOut, Menu, ShieldCheck } from 'lucide-react';
+import { LogOut, Menu } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { UserRole } from '../../types/arsas';
+
+const EMBLEM_URL = `${import.meta.env.BASE_URL}arsas-emblem.svg`;
 import { SimulatedLabel } from '../ui';
 
 interface TopbarProps {
@@ -26,9 +28,7 @@ export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
         >
           <Menu className="h-5 w-5" />
         </button>
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-navy-700 text-white">
-          <ShieldCheck className="h-5 w-5" />
-        </div>
+        <img src={EMBLEM_URL} alt="" className="h-9 w-9 shrink-0" />
         <div className="min-w-0 leading-tight">
           <div className="text-base font-semibold text-slate-900">ARSAS</div>
           <div className="hidden truncate text-xs text-slate-600 sm:block">

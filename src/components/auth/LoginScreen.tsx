@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { ROLE_DESCRIPTIONS, ROLE_PROFILES } from '../../data/mockData';
 import { UserRole } from '../../types/arsas';
 import { Button, Field, SimulatedLabel, inputClass } from '../ui';
 
 const ROLES: UserRole[] = ['Admin', 'Operator', 'Viewer'];
+const EMBLEM_URL = `${import.meta.env.BASE_URL}arsas-emblem.svg`;
 
 export const LoginScreen: React.FC = () => {
   const { login } = useArsas();
@@ -19,12 +19,17 @@ export const LoginScreen: React.FC = () => {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-100 px-4 py-10">
+    <div className="relative isolate flex min-h-screen flex-col items-center justify-center overflow-hidden bg-slate-100 px-4 py-10">
+      {/* Large decorative emblem behind the form: fades from 25% to 6% once (see index.css). */}
+      <img
+        src={EMBLEM_URL}
+        alt=""
+        aria-hidden="true"
+        className="login-emblem pointer-events-none absolute top-1/2 left-1/2 -z-10 h-[min(90vh,90vw)] w-[min(90vh,90vw)] -translate-x-1/2 -translate-y-1/2 select-none"
+      />
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-navy-700 text-white">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
+          <img src={EMBLEM_URL} alt="" className="h-14 w-14" />
           <h1 className="mt-3 text-xl font-semibold text-slate-900">ARSAS</h1>
           <p className="text-sm text-slate-600">Road Surveillance Audit System</p>
         </div>
