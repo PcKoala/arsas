@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { VehicleDetection } from '../../types/arsas';
 import { SimulatedCameraFeed } from '../common/SimulatedCameraFeed';
@@ -8,6 +9,8 @@ import { PlaybackBar } from '../panels/PlaybackBar';
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from '../ui';
 
 type Columns = 'auto' | '2' | '3';
+
+const PAGE_SIZES = [6, 9, 12] as const;
 
 const COLUMN_CLASSES: Record<Columns, string> = {
   auto: 'grid-cols-1 md:grid-cols-2 2xl:grid-cols-3',
@@ -30,6 +33,17 @@ export const CamerasPage: React.FC = () => {
     resetAllFilters,
   } = useArsas();
   const [columns, setColumns] = useState<Columns>('auto');
+  const [pageSize, setPageSize] = useState<number>(9);
+  const [page, setPage] = useState(1);
+
+  const pageCount = Math.max(1, Math.ceil(filteredCameras.length / pageSize));
+  // Stay on a valid page when filters reduce the number of cameras.
+  useEffect(() => {
+    if (page > pageCount) setPage(pageCount);
+  }, [page, pageCount]);
+  const currentPage = Math.min(page, pageCount);
+  const firstIndex = (currentPage - 1) * pageSize;
+  const pageCameras = filteredCameras.slice(firstIndex, firstIndex + pageSize);
 
   const nearestByCamera = useMemo(() => {
     const map = new Map<string, VehicleDetection | undefined>();
@@ -87,7 +101,7 @@ export const CamerasPage: React.FC = () => {
           </Card>
         ) : (
           <div className={`grid gap-4 ${COLUMN_CLASSES[columns]}`}>
-            {filteredCameras.map((cam) => {
+            {pageCameras.map((cam) => {
               const location = cameraLocations.find((l) => l.id === cam.locationId);
               const eventCount = filteredEvents.filter((e) => e.cameraId === cam.id).length;
               const isSelected = isCameraPanelOpen && cam.id === focusedCameraId;
@@ -127,6 +141,70 @@ export const CamerasPage: React.FC = () => {
               );
             })}
           </div>
+        )}
+
+        {filteredCameras.length > 0 && (
+          <nav
+            aria-label="Camera pages"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600"
+          >
+            <div>
+              Showing {firstIndex + 1}–{firstIndex + pageCameras.length} of {filteredCameras.length} cameras
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ChevronLeft size={16} />}
+                onClick={() => setPage(currentPage - 1)}
+                disabled={currentPage === 1}
+              >
+                Previous
+              </Button>
+              {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setPage(n)}
+                  aria-current={n === currentPage ? 'page' : undefined}
+                  aria-label={`Page ${n}`}
+                  className={`h-8 min-w-8 rounded-md px-2 text-sm ${
+                    n === currentPage
+                      ? 'bg-navy-700 font-medium text-white'
+                      : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage === pageCount}
+              >
+                Next
+                <ChevronRight size={16} aria-hidden />
+              </Button>
+            </div>
+            <label className="flex items-center gap-2">
+              Per page
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm text-slate-900"
+              >
+                {PAGE_SIZES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </nav>
         )}
       </div>
     </div>
