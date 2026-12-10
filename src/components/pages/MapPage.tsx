@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  GeoJSONSource,
   LngLatBounds,
   Map as MapLibreMap,
-  Marker,
+  MapLayerMouseEvent,
   NavigationControl,
   Popup,
   setWorkerUrl,
@@ -11,35 +12,45 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useArsas } from '../../context/ArsasContext';
 import { MAP_CENTER, MAP_ZOOM } from '../../data/mockData';
-import { Camera, CameraLocation } from '../../types/arsas';
+import { Camera, CameraLocation, JAKARTA_AREAS } from '../../types/arsas';
 import { getStatusStyles } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import { Card, EmptyState, PageHeader, StatusBadge } from '../ui';
 
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const SOURCE_ID = 'cameras';
+const NAVY = '#1e3a5f';
+/** Above this zoom level cameras are always shown individually. */
+const CLUSTER_MAX_ZOOM = 14;
 
 // MapLibre looks for its worker next to its own file, which is not where Vite puts it.
 // Point it at the worker file explicitly so tiles can be processed.
 setWorkerUrl(maplibreWorkerUrl);
 
-/** Builds the marker element: a status-coloured circle with a white border. */
-function createMarkerElement(cam: Camera): HTMLButtonElement {
-  const status = getStatusStyles(cam.status);
-  const el = document.createElement('button');
-  el.type = 'button';
-  el.setAttribute('aria-label', `${cam.cameraName}, ${status.label}`);
-  el.title = `${cam.cameraName} — ${status.label}`;
-  el.style.width = '22px';
-  el.style.height = '22px';
-  el.style.borderRadius = '9999px';
-  el.style.border = '3px solid #ffffff';
-  el.style.boxShadow = '0 1px 4px rgba(15, 23, 42, 0.45)';
-  el.style.backgroundColor = status.hex;
-  el.style.cursor = 'pointer';
-  return el;
+type CameraFeatureCollection = GeoJSON.FeatureCollection<
+  GeoJSON.Point,
+  { cameraId: string; name: string; status: Camera['status'] }
+>;
+
+function toGeoJson(cameras: Camera[], locations: CameraLocation[]): CameraFeatureCollection {
+  const byId = new Map(locations.map((l) => [l.id, l]));
+  return {
+    type: 'FeatureCollection',
+    features: cameras.flatMap((cam) => {
+      const loc = byId.get(cam.locationId);
+      if (!loc) return [];
+      return [
+        {
+          type: 'Feature' as const,
+          geometry: { type: 'Point' as const, coordinates: [loc.longitude, loc.latitude] },
+          properties: { cameraId: cam.id, name: cam.cameraName, status: cam.status },
+        },
+      ];
+    }),
+  };
 }
 
-/** Builds popup content with plain DOM (popups live outside React). */
+/** Popup content built with plain DOM (popups live outside React). */
 function createPopupContent(
   cam: Camera,
   loc: CameraLocation,
@@ -56,12 +67,13 @@ function createPopupContent(
   root.appendChild(title);
 
   const place = document.createElement('div');
-  place.textContent = loc.locationName;
+  place.textContent = `${loc.locationName} (${loc.area})`;
   place.style.cssText = 'font-size:14px;color:#475569;margin-top:2px;';
   root.appendChild(place);
 
   const rows: Array<[string, string]> = [
     ['Status', status.label],
+    ['Type', loc.locationType],
     ['Speed limit', `${cam.speedLimitKmh} km/h`],
     ['Events', String(eventCount)],
   ];
@@ -87,12 +99,87 @@ function createPopupContent(
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.textContent = 'View camera details';
-  btn.style.cssText =
-    'margin-top:10px;width:100%;padding:8px 12px;border-radius:6px;border:0;background:#1e3a5f;color:#fff;font-size:14px;font-weight:500;cursor:pointer;';
+  btn.style.cssText = `margin-top:10px;width:100%;padding:8px 12px;border-radius:6px;border:0;background:${NAVY};color:#fff;font-size:14px;font-weight:500;cursor:pointer;`;
   btn.addEventListener('click', onOpenDetails);
   root.appendChild(btn);
 
   return root;
+}
+
+/** Adds the clustered camera source and its three layers (groups, group counts, cameras). */
+function addCameraLayers(map: MapLibreMap, data: CameraFeatureCollection) {
+  const isOffline = ['==', ['get', 'status'], 'offline'];
+  const isMaintenance = ['==', ['get', 'status'], 'maintenance'];
+
+  map.addSource(SOURCE_ID, {
+    type: 'geojson',
+    data,
+    cluster: true,
+    clusterRadius: 48,
+    clusterMaxZoom: CLUSTER_MAX_ZOOM,
+    // Count problem cameras inside each group so the group ring can show it.
+    clusterProperties: {
+      offline: ['+', ['case', isOffline, 1, 0]],
+      maintenance: ['+', ['case', isMaintenance, 1, 0]],
+    },
+  });
+
+  // Groups: navy circle; ring is red if any camera in it is offline, amber if any is under maintenance.
+  map.addLayer({
+    id: 'camera-groups',
+    type: 'circle',
+    source: SOURCE_ID,
+    filter: ['has', 'point_count'],
+    paint: {
+      'circle-color': NAVY,
+      'circle-radius': ['step', ['get', 'point_count'], 18, 5, 22, 10, 26],
+      'circle-stroke-width': 4,
+      'circle-stroke-color': [
+        'case',
+        ['>', ['get', 'offline'], 0],
+        getStatusStyles('offline').hex,
+        ['>', ['get', 'maintenance'], 0],
+        getStatusStyles('maintenance').hex,
+        '#ffffff',
+      ],
+    },
+  });
+
+  map.addLayer({
+    id: 'camera-group-counts',
+    type: 'symbol',
+    source: SOURCE_ID,
+    filter: ['has', 'point_count'],
+    layout: {
+      'text-field': ['get', 'point_count_abbreviated'],
+      'text-font': ['Noto Sans Bold'],
+      'text-size': 14,
+      'text-allow-overlap': true,
+    },
+    paint: { 'text-color': '#ffffff' },
+  });
+
+  // Single cameras: status-coloured dot with a white border.
+  map.addLayer({
+    id: 'camera-points',
+    type: 'circle',
+    source: SOURCE_ID,
+    filter: ['!', ['has', 'point_count']],
+    paint: {
+      'circle-color': [
+        'match',
+        ['get', 'status'],
+        'online',
+        getStatusStyles('online').hex,
+        'maintenance',
+        getStatusStyles('maintenance').hex,
+        getStatusStyles('offline').hex,
+      ],
+      'circle-radius': 9,
+      'circle-stroke-width': 3,
+      'circle-stroke-color': '#ffffff',
+    },
+  });
 }
 
 const MapPage: React.FC = () => {
@@ -100,18 +187,41 @@ const MapPage: React.FC = () => {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Map<string, Marker>>(new Map());
+  const popupRef = useRef<Popup | null>(null);
   const [loadError, setLoadError] = useState(false);
-
-  // Keep the latest callback without re-creating markers on every render.
-  const openDetailsRef = useRef(openCameraDetails);
-  openDetailsRef.current = openCameraDetails;
 
   const eventCounts = useMemo(() => {
     const counts = new Map<string, number>();
     filteredEvents.forEach((e) => counts.set(e.cameraId, (counts.get(e.cameraId) ?? 0) + 1));
     return counts;
   }, [filteredEvents]);
+
+  const geojson = useMemo(() => toGeoJson(filteredCameras, cameraLocations), [filteredCameras, cameraLocations]);
+
+  // Latest values for map event handlers, which are registered once.
+  const latest = useRef({ geojson, cameras, cameraLocations, eventCounts, openCameraDetails });
+  latest.current = { geojson, cameras, cameraLocations, eventCounts, openCameraDetails };
+
+  const openPopup = (cameraId: string) => {
+    const map = mapRef.current;
+    const { cameras: cams, cameraLocations: locs, eventCounts: counts, openCameraDetails: open } = latest.current;
+    const cam = cams.find((c) => c.id === cameraId);
+    const loc = cam && locs.find((l) => l.id === cam.locationId);
+    if (!map || !cam || !loc) return;
+    popupRef.current?.remove();
+    const popup = new Popup({ offset: 14, maxWidth: '300px' })
+      .setLngLat([loc.longitude, loc.latitude])
+      .setDOMContent(
+        createPopupContent(cam, loc, counts.get(cam.id) ?? 0, () => {
+          popup.remove();
+          open(cam.id);
+        }),
+      )
+      .addTo(map);
+    popupRef.current = popup;
+  };
+  const openPopupRef = useRef(openPopup);
+  openPopupRef.current = openPopup;
 
   // Create the map once.
   useEffect(() => {
@@ -126,10 +236,35 @@ const MapPage: React.FC = () => {
       attributionControl: { compact: false },
     });
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+
     map.on('load', () => {
       loaded = true;
       setLoadError(false);
+      addCameraLayers(map, latest.current.geojson);
     });
+
+    // Select a group: zoom in until it splits.
+    map.on('click', 'camera-groups', async (e: MapLayerMouseEvent) => {
+      const feature = e.features?.[0];
+      if (!feature || feature.geometry.type !== 'Point') return;
+      const clusterId = feature.properties?.cluster_id as number;
+      const source = map.getSource<GeoJSONSource>(SOURCE_ID);
+      if (!source) return;
+      const zoom = await source.getClusterExpansionZoom(clusterId);
+      map.easeTo({ center: feature.geometry.coordinates as [number, number], zoom });
+    });
+
+    // Select a camera: show its details popup.
+    map.on('click', 'camera-points', (e: MapLayerMouseEvent) => {
+      const cameraId = e.features?.[0]?.properties?.cameraId as string | undefined;
+      if (cameraId) openPopupRef.current(cameraId);
+    });
+
+    (['camera-groups', 'camera-points'] as const).forEach((layer) => {
+      map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
+    });
+
     // Show the message only if the map itself fails (style or worker), not for a single tile.
     map.on('error', (e) => {
       const isTileError = 'sourceId' in e && Boolean((e as { sourceId?: string }).sourceId);
@@ -137,46 +272,25 @@ const MapPage: React.FC = () => {
     });
     mapRef.current = map;
 
-    const markers = markersRef.current;
     return () => {
-      markers.forEach((m) => m.remove());
-      markers.clear();
+      popupRef.current?.remove();
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // Place or refresh markers when cameras, locations, statuses or filters change.
+  // Refresh camera data when cameras, statuses or filters change.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current.clear();
-
-    filteredCameras.forEach((cam) => {
-      const loc = cameraLocations.find((l) => l.id === cam.locationId);
-      if (!loc) return;
-      const popup = new Popup({ offset: 16, closeButton: true, maxWidth: '280px' }).setDOMContent(
-        createPopupContent(cam, loc, eventCounts.get(cam.id) ?? 0, () => {
-          popup.remove();
-          openDetailsRef.current(cam.id);
-        }),
-      );
-      const marker = new Marker({ element: createMarkerElement(cam) })
-        .setLngLat([loc.longitude, loc.latitude])
-        .setPopup(popup)
-        .addTo(map);
-      markersRef.current.set(cam.id, marker);
-    });
-  }, [filteredCameras, cameraLocations, eventCounts]);
+    mapRef.current?.getSource<GeoJSONSource>(SOURCE_ID)?.setData(geojson);
+  }, [geojson]);
 
   const showOnMap = (cam: Camera) => {
     const map = mapRef.current;
     const loc = cameraLocations.find((l) => l.id === cam.locationId);
     if (!map || !loc) return;
-    map.flyTo({ center: [loc.longitude, loc.latitude], zoom: Math.max(map.getZoom(), 13) });
-    const marker = markersRef.current.get(cam.id);
-    if (marker && !marker.getPopup()?.isOpen()) marker.togglePopup();
+    // Zoom past the clustering level so the camera is shown on its own.
+    map.flyTo({ center: [loc.longitude, loc.latitude], zoom: Math.max(map.getZoom(), CLUSTER_MAX_ZOOM + 1) });
+    openPopup(cam.id);
   };
 
   const showAll = () => {
@@ -194,12 +308,12 @@ const MapPage: React.FC = () => {
     <div className="flex h-full flex-col">
       <PageHeader
         title="Map"
-        description={`${filteredCameras.length} of ${cameras.length} cameras shown. Select a marker for details.`}
+        description={`${filteredCameras.length} of ${cameras.length} cameras shown. Select a camera or a numbered group.`}
         actions={<FiltersButton />}
       />
 
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-6 lg:flex-row">
-        {/* Camera list */}
+        {/* Camera list, grouped by area */}
         <Card className="flex max-h-72 flex-col lg:max-h-none lg:w-80 lg:shrink-0">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold text-slate-900">Cameras</h2>
@@ -210,27 +324,43 @@ const MapPage: React.FC = () => {
           {filteredCameras.length === 0 ? (
             <EmptyState title="No cameras match the filters" />
           ) : (
-            <ul className="flex-1 divide-y divide-slate-200 overflow-y-auto">
-              {filteredCameras.map((cam) => {
-                const loc = cameraLocations.find((l) => l.id === cam.locationId);
+            <div className="flex-1 overflow-y-auto">
+              {JAKARTA_AREAS.map((area) => {
+                const inArea = filteredCameras.filter(
+                  (c) => cameraLocations.find((l) => l.id === c.locationId)?.area === area,
+                );
+                if (inArea.length === 0) return null;
                 return (
-                  <li key={cam.id}>
-                    <button
-                      type="button"
-                      onClick={() => showOnMap(cam)}
-                      className="w-full px-4 py-3 text-left hover:bg-slate-50"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm font-medium text-slate-900">{cam.cameraName}</span>
-                        <StatusBadge status={cam.status} />
-                      </div>
-                      <div className="mt-0.5 truncate text-sm text-slate-600">{loc?.locationName}</div>
-                      <div className="truncate text-sm text-slate-500">{loc?.area}</div>
-                    </button>
-                  </li>
+                  <section key={area}>
+                    <h3 className="sticky top-0 border-b border-slate-200 bg-slate-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                      {area} ({inArea.length})
+                    </h3>
+                    <ul className="divide-y divide-slate-200">
+                      {inArea.map((cam) => {
+                        const loc = cameraLocations.find((l) => l.id === cam.locationId);
+                        return (
+                          <li key={cam.id}>
+                            <button
+                              type="button"
+                              onClick={() => showOnMap(cam)}
+                              className="w-full px-4 py-3 text-left hover:bg-slate-50"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-sm font-medium text-slate-900">
+                                  {cam.cameraName}
+                                </span>
+                                <StatusBadge status={cam.status} />
+                              </div>
+                              <div className="mt-0.5 truncate text-sm text-slate-600">{loc?.locationName}</div>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
                 );
               })}
-            </ul>
+            </div>
           )}
         </Card>
 
@@ -242,7 +372,7 @@ const MapPage: React.FC = () => {
           </div>
 
           {/* Legend */}
-          <div className="absolute top-3 left-3 rounded-md border border-slate-200 bg-white/95 px-3 py-2 text-sm shadow-sm">
+          <div className="absolute top-3 left-3 max-w-[15rem] rounded-md border border-slate-200 bg-white/95 px-3 py-2 text-sm shadow-sm">
             <div className="mb-1 font-medium text-slate-900">Camera status</div>
             {(['online', 'maintenance', 'offline'] as const).map((s) => {
               const st = getStatusStyles(s);
@@ -253,6 +383,17 @@ const MapPage: React.FC = () => {
                 </div>
               );
             })}
+            <div className="mt-2 flex items-start gap-2 border-t border-slate-200 pt-2 text-slate-700">
+              <span
+                className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+                style={{ backgroundColor: NAVY }}
+              >
+                3
+              </span>
+              <span>
+                Group of cameras. A red or amber ring means one of them has a problem. Select to zoom in.
+              </span>
+            </div>
           </div>
 
           {loadError && (
