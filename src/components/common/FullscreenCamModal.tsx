@@ -3,7 +3,7 @@ import { Download, Pause, Play } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { formatDate, formatTimeHms, nearestTo } from '../../utils/formatters';
 import { Button, Modal, SeverityBadge, StatusBadge } from '../ui';
-import { SimulatedCameraFeed } from './SimulatedCameraFeed';
+import { CameraVideoFeed } from './CameraVideoFeed';
 
 export const FullscreenCamModal: React.FC = () => {
   const {
@@ -67,7 +67,7 @@ export const FullscreenCamModal: React.FC = () => {
     >
       <div className="grid grid-cols-1 lg:grid-cols-4">
         <div className="p-5 lg:col-span-3">
-          <SimulatedCameraFeed
+          <CameraVideoFeed
             camera={focusedCamera}
             location={location}
             currentTimeMs={seekTimeMs}

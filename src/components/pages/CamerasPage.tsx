@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { VehicleDetection } from '../../types/arsas';
-import { SimulatedCameraFeed } from '../common/SimulatedCameraFeed';
+import { CameraVideoFeed } from '../common/CameraVideoFeed';
 import { nearestTo } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import { PlaybackBar } from '../panels/PlaybackBar';
@@ -114,7 +114,7 @@ export const CamerasPage: React.FC = () => {
                     isSelected ? 'border-navy-700 ring-2 ring-navy-100' : 'border-slate-200'
                   }`}
                 >
-                  <SimulatedCameraFeed
+                  <CameraVideoFeed
                     camera={cam}
                     location={location}
                     currentTimeMs={seekTimeMs}

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Download, Maximize2 } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { formatDate, formatTimeHms, nearestTo } from '../../utils/formatters';
-import { SimulatedCameraFeed } from '../common/SimulatedCameraFeed';
+import { CameraVideoFeed } from '../common/CameraVideoFeed';
 import { Button, SeverityBadge, SlideOver, StatusBadge } from '../ui';
 import { PlaybackBar } from './PlaybackBar';
 
@@ -57,7 +57,7 @@ export const CameraDetailsPanel: React.FC = () => {
     >
       <div className="space-y-5 p-5">
         <div>
-          <SimulatedCameraFeed
+          <CameraVideoFeed
             camera={focusedCamera}
             location={location}
             currentTimeMs={seekTimeMs}

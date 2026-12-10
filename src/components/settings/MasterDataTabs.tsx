@@ -8,6 +8,7 @@ import {
   LOCATION_TYPES,
   LocationType,
 } from '../../types/arsas';
+import { isAllowedStreamUrl } from '../../utils/video';
 import { formatDate } from '../../utils/formatters';
 import {
   Field,
@@ -188,6 +189,12 @@ export const CamerasTab: React.FC = () => {
   const [status, setStatus] = useState<CameraStatus>('online');
   const [speed, setSpeed] = useState('60');
   const [installDate, setInstallDate] = useState(TODAY);
+  const [streamUrl, setStreamUrl] = useState('');
+  const trimmedStream = streamUrl.trim();
+  const streamError =
+    trimmedStream && !isAllowedStreamUrl(trimmedStream)
+      ? 'Enter a full web address starting with https:// (or leave it empty).'
+      : '';
 
   const reset = () => {
     setEditingId(null);
@@ -196,17 +203,19 @@ export const CamerasTab: React.FC = () => {
     setStatus('online');
     setSpeed('60');
     setInstallDate(TODAY);
+    setStreamUrl('');
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || streamError) return;
     const payload = {
       cameraName: name.trim(),
       locationId: locId,
       status,
       speedLimitKmh: Math.max(10, Number(speed) || 60),
       installationDate: installDate,
+      streamUrl: trimmedStream,
     };
     if (editingId) updateCamera({ id: editingId, ...payload });
     else addCamera(payload);
@@ -264,10 +273,36 @@ export const CamerasTab: React.FC = () => {
             <input id={id} type="date" value={installDate} onChange={(e) => setInstallDate(e.target.value)} className={inputClass} />
           )}
         </Field>
+        <Field
+          label="Video stream address (optional)"
+          className="md:col-span-2 xl:col-span-3"
+          hint="HLS (.m3u8) or MP4 address of a stream your agency operates or is authorised to use. Leave empty to show sample footage."
+        >
+          {(id) => (
+            <>
+              <input
+                id={id}
+                type="url"
+                inputMode="url"
+                value={streamUrl}
+                onChange={(e) => setStreamUrl(e.target.value)}
+                className={inputClass}
+                placeholder="https://…/stream.m3u8"
+                aria-invalid={Boolean(streamError)}
+                aria-describedby={streamError ? `${id}-error` : undefined}
+              />
+              {streamError && (
+                <p id={`${id}-error`} className="mt-1 text-sm text-red-700">
+                  {streamError}
+                </p>
+              )}
+            </>
+          )}
+        </Field>
       </FormCard>
 
       <TableWrap>
-        <TableHead columns={['ID', 'Camera', 'Location', 'Speed limit', 'Status', 'Installed', 'Actions']} />
+        <TableHead columns={['ID', 'Camera', 'Location', 'Speed limit', 'Status', 'Video', 'Installed', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {cameras.map((cam) => {
             const loc = cameraLocations.find((l) => l.id === cam.locationId);
@@ -283,6 +318,9 @@ export const CamerasTab: React.FC = () => {
                 <td className={tdClass}>
                   <StatusBadge status={cam.status} />
                 </td>
+                <td className={`${tdClass} whitespace-nowrap`} title={cam.streamUrl || undefined}>
+                  {cam.streamUrl?.trim() ? 'Stream' : <span className="text-slate-500">Sample footage</span>}
+                </td>
                 <td className={`${tdClass} whitespace-nowrap`}>{formatDate(cam.installationDate)}</td>
                 <td className={tdClass}>
                   <RowActions
@@ -294,6 +332,7 @@ export const CamerasTab: React.FC = () => {
                       setStatus(cam.status);
                       setSpeed(String(cam.speedLimitKmh));
                       setInstallDate(cam.installationDate);
+                      setStreamUrl(cam.streamUrl ?? '');
                       scrollToForm(formRef);
                     }}
                     onDelete={() => deleteCamera(cam.id)}
