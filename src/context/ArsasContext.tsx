@@ -9,6 +9,7 @@ import React, {
 import {
   EVENT_TYPE_IDS,
   INITIAL_SEEK_MS,
+  ROLE_DESCRIPTIONS,
   ROLE_PROFILES,
   TIMELINE_END_MS,
   TIMELINE_START_MS,
@@ -28,8 +29,11 @@ import {
   CameraMaintenance,
   CameraStatus,
   EventType,
+  EventsTab,
   MaintenanceStatus,
   NavView,
+  OPERATOR_SETTINGS_TABS,
+  SettingsTab,
   SimulatorSession,
   ToastMessage,
   TrafficEvent,
@@ -52,6 +56,21 @@ interface ArsasContextValue {
   // Navigation
   activeView: NavView;
   setActiveView: (view: NavView) => void;
+  eventsTab: EventsTab;
+  setEventsTab: (tab: EventsTab) => void;
+  settingsTab: SettingsTab;
+  /** Opens Settings on the given tab (falls back to an allowed tab for the role). */
+  openSettings: (tab: SettingsTab) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
+  canAccessSettingsTab: (tab: SettingsTab) => boolean;
+
+  // Slide-over panels
+  isFiltersOpen: boolean;
+  setFiltersOpen: (open: boolean) => void;
+  isCameraPanelOpen: boolean;
+  setCameraPanelOpen: (open: boolean) => void;
+  /** Focus a camera and open its details panel. With a timestamp, playback jumps to it. */
+  openCameraDetails: (cameraId: string, timestampIso?: string) => void;
 
   // Master & operational data
   cameraLocations: CameraLocation[];
@@ -136,9 +155,18 @@ interface ArsasContextValue {
 const ArsasContext = createContext<ArsasContextValue | undefined>(undefined);
 
 function isViewAllowedForRole(view: NavView, role: UserRole): boolean {
-  if (view === 'master-config') return role === 'Admin';
-  if (view === 'sim-maint') return role === 'Admin' || role === 'Operator';
+  if (view === 'settings') return role === 'Admin' || role === 'Operator';
   return true;
+}
+
+function isSettingsTabAllowed(tab: SettingsTab, role: UserRole): boolean {
+  if (role === 'Admin') return true;
+  if (role === 'Operator') return OPERATOR_SETTINGS_TABS.includes(tab);
+  return false;
+}
+
+function defaultSettingsTab(role: UserRole): SettingsTab {
+  return role === 'Admin' ? 'cameras' : 'simulation';
 }
 
 function nextId(prefix: string, existingIds: string[]): string {
@@ -153,7 +181,11 @@ function nextId(prefix: string, existingIds: string[]): string {
 export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState<UserProfile>(ROLE_PROFILES.Admin);
-  const [activeView, setActiveViewState] = useState<NavView>('cams');
+  const [activeView, setActiveViewState] = useState<NavView>('overview');
+  const [eventsTab, setEventsTab] = useState<EventsTab>('log');
+  const [settingsTab, setSettingsTabState] = useState<SettingsTab>('cameras');
+  const [isFiltersOpen, setFiltersOpen] = useState(false);
+  const [isCameraPanelOpen, setCameraPanelOpen] = useState(false);
 
   const [cameraLocations, setCameraLocations] = useState<CameraLocation[]>(initialCameraLocations);
   const [cameras, setCameras] = useState<Camera[]>(initialCameras);
@@ -206,11 +238,12 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...profile,
         name: customName && customName.trim() ? customName.trim() : profile.name,
       });
-      setActiveViewState('cams');
+      setActiveViewState('overview');
+      setSettingsTabState(defaultSettingsTab(role));
       setIsAuthenticated(true);
       addToast({
         title: `Signed in as ${role}`,
-        description: `Session initialized with ${role} clearance.`,
+        description: ROLE_DESCRIPTIONS[role],
         variant: 'info',
       });
     },
@@ -219,6 +252,8 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const logout = useCallback(() => {
     setIsPlaying(false);
+    setFiltersOpen(false);
+    setCameraPanelOpen(false);
     setFullscreenModalOpen(false);
     setEvidenceDetectionId(null);
     setIsAuthenticated(false);
@@ -227,13 +262,13 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const switchRole = useCallback(
     (role: UserRole) => {
       setCurrentUser(ROLE_PROFILES[role]);
-      setActiveViewState((prev) => (isViewAllowedForRole(prev, role) ? prev : 'cams'));
+      setActiveViewState((prev) => (isViewAllowedForRole(prev, role) ? prev : 'overview'));
+      setSettingsTabState((prev) =>
+        isSettingsTabAllowed(prev, role) ? prev : defaultSettingsTab(role),
+      );
       addToast({
-        title: `Switched role to ${role}`,
-        description:
-          role === 'Viewer'
-            ? 'Read-only surveillance mode active.'
-            : `${role} operational permissions enabled.`,
+        title: `Switched to ${role} (demo)`,
+        description: ROLE_DESCRIPTIONS[role],
         variant: 'info',
       });
     },
@@ -244,8 +279,8 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     (view: NavView) => {
       if (!isViewAllowedForRole(view, currentUser.role)) {
         addToast({
-          title: 'Access Restricted',
-          description: `${currentUser.role} role does not have access to this module.`,
+          title: 'Not available',
+          description: `Your role (${currentUser.role}) does not have access to this page.`,
           variant: 'warning',
         });
         return;
@@ -253,6 +288,32 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setActiveViewState(view);
     },
     [currentUser.role, addToast],
+  );
+
+  const canAccessSettingsTab = useCallback(
+    (tab: SettingsTab) => isSettingsTabAllowed(tab, currentUser.role),
+    [currentUser.role],
+  );
+
+  const setSettingsTab = useCallback(
+    (tab: SettingsTab) => {
+      if (isSettingsTabAllowed(tab, currentUser.role)) setSettingsTabState(tab);
+    },
+    [currentUser.role],
+  );
+
+  const openSettings = useCallback(
+    (tab: SettingsTab) => {
+      if (!isViewAllowedForRole('settings', currentUser.role)) {
+        setActiveView('settings'); // shows the "not available" message
+        return;
+      }
+      setSettingsTabState(
+        isSettingsTabAllowed(tab, currentUser.role) ? tab : defaultSettingsTab(currentUser.role),
+      );
+      setActiveViewState('settings');
+    },
+    [currentUser.role, setActiveView],
   );
 
   // Playback tick loop
@@ -385,14 +446,27 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [setSeekTimeMs],
   );
 
+  const openCameraDetails = useCallback(
+    (cameraId: string, timestampIso?: string) => {
+      if (timestampIso) {
+        jumpToEvent(cameraId, timestampIso);
+      } else {
+        focusCamera(cameraId, true);
+      }
+      setFiltersOpen(false);
+      setCameraPanelOpen(true);
+    },
+    [jumpToEvent, focusCamera],
+  );
+
   const triggerSnapshot = useCallback(
     (cameraId: string) => {
       const cam = cameras.find((c) => c.id === cameraId);
       const timeLabel = formatTimeHms(seekTimeMs).replace(/:/g, '');
       const filename = `ARSAS_${cameraId}_${timeLabel}.png`;
       addToast({
-        title: 'Snapshot Saved',
-        description: `${cam?.cameraName ?? cameraId} frame archived as ${filename}`,
+        title: 'Snapshot saved',
+        description: `${cam?.cameraName ?? cameraId} image saved as ${filename}`,
         variant: 'success',
       });
     },
@@ -820,6 +894,17 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     switchRole,
     activeView,
     setActiveView,
+    eventsTab,
+    setEventsTab,
+    settingsTab,
+    setSettingsTab,
+    openSettings,
+    canAccessSettingsTab,
+    isFiltersOpen,
+    setFiltersOpen,
+    isCameraPanelOpen,
+    setCameraPanelOpen,
+    openCameraDetails,
     cameraLocations,
     cameras,
     vehicleTypes,

@@ -12,14 +12,21 @@ export type EventSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type SessionStatus = 'active' | 'stopped';
 export type MaintenanceStatus = 'Scheduled' | 'In Progress' | 'Completed';
 
-export type NavView =
-  | 'cams'
-  | 'map'
-  | 'log'
-  | 'anpr'
-  | 'veh-db'
-  | 'sim-maint'
-  | 'master-config';
+export type NavView = 'overview' | 'cams' | 'map' | 'events' | 'vehicles' | 'settings';
+
+export type EventsTab = 'log' | 'plates';
+
+export type SettingsTab =
+  | 'locations'
+  | 'cameras'
+  | 'vehicle-types'
+  | 'vehicles'
+  | 'event-types'
+  | 'simulation'
+  | 'maintenance';
+
+/** Settings tabs an Operator may open. Admins may open every tab. */
+export const OPERATOR_SETTINGS_TABS: SettingsTab[] = ['simulation', 'maintenance'];
 
 export interface CameraLocation {
   id: string;

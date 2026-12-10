@@ -5,14 +5,14 @@ import { FullscreenCamModal } from './components/common/FullscreenCamModal';
 import { ToastContainer } from './components/common/ToastContainer';
 import { Sidebar } from './components/layout/Sidebar';
 import { Topbar } from './components/layout/Topbar';
-import { RightPanel } from './components/right-panel/RightPanel';
-import { AnprFeedView } from './components/views/AnprFeedView';
-import { CameraGridView } from './components/views/CameraGridView';
-import { EventLogView } from './components/views/EventLogView';
-import { InteractiveMapView } from './components/views/InteractiveMapView';
-import { MasterConfigView } from './components/views/MasterConfigView';
-import { SimulationMaintenanceView } from './components/views/SimulationMaintenanceView';
-import { VehicleDbView } from './components/views/VehicleDbView';
+import { CamerasPage } from './components/pages/CamerasPage';
+import { EventsPage } from './components/pages/EventsPage';
+import { MapPage } from './components/pages/MapPage';
+import { OverviewPage } from './components/pages/OverviewPage';
+import { SettingsPage } from './components/pages/SettingsPage';
+import { VehiclesPage } from './components/pages/VehiclesPage';
+import { CameraDetailsPanel } from './components/panels/CameraDetailsPanel';
+import { FiltersPanel } from './components/panels/FiltersPanel';
 import { ArsasProvider, useArsas } from './context/ArsasContext';
 
 const ArsasWorkspace: React.FC = () => {
@@ -28,55 +28,39 @@ const ArsasWorkspace: React.FC = () => {
     );
   }
 
-  const renderCenterView = () => {
+  const renderPage = () => {
     switch (activeView) {
       case 'cams':
-        return <CameraGridView />;
+        return <CamerasPage />;
       case 'map':
-        return <InteractiveMapView />;
-      case 'log':
-        return <EventLogView />;
-      case 'anpr':
-        return <AnprFeedView />;
-      case 'veh-db':
-        return <VehicleDbView />;
-      case 'sim-maint':
-        if (currentUser.role === 'Admin' || currentUser.role === 'Operator') {
-          return <SimulationMaintenanceView />;
-        }
-        return <CameraGridView />;
-      case 'master-config':
-        if (currentUser.role === 'Admin') {
-          return <MasterConfigView />;
-        }
-        return <CameraGridView />;
+        return <MapPage />;
+      case 'events':
+        return <EventsPage />;
+      case 'vehicles':
+        return <VehiclesPage />;
+      case 'settings':
+        // Settings is for Admin and Operator only; the page itself limits Operator tabs.
+        return currentUser.role === 'Viewer' ? <OverviewPage /> : <SettingsPage />;
+      case 'overview':
       default:
-        return <CameraGridView />;
+        return <OverviewPage />;
     }
   };
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900">
       <Topbar onToggleSidebar={() => setIsMobileSidebarOpen((prev) => !prev)} />
-
-      {/* 3-Column Dashboard Workspace */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-        {/* Left Column: Navigation Sidebar */}
+      <div className="flex min-h-0 flex-1">
         <Sidebar
           isOpenMobile={isMobileSidebarOpen}
           onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
-
-        {/* Center Column: Dynamic Main Viewport */}
-        <main className="min-h-[420px] min-w-0 flex-1 overflow-hidden bg-slate-950/90 lg:min-h-0">
-          {renderCenterView()}
-        </main>
-
-        {/* Right Column: Filters, Focus Cam, Seek */}
-        <RightPanel />
+        <main className="min-w-0 flex-1 overflow-y-auto">{renderPage()}</main>
       </div>
 
-      {/* Global Modals & Toast Notifications */}
+      {/* Panels that open on demand */}
+      <FiltersPanel />
+      <CameraDetailsPanel />
       <FullscreenCamModal />
       <EvidencePreviewModal />
       <ToastContainer />

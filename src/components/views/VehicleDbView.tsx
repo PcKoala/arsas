@@ -4,7 +4,7 @@ import { useArsas } from '../../context/ArsasContext';
 import { getColorHex } from '../../utils/formatters';
 
 export const VehicleDbView: React.FC = () => {
-  const { vehicles, vehicleTypes, vehicleDetections, currentUser, setActiveView } = useArsas();
+  const { vehicles, vehicleTypes, vehicleDetections, currentUser, openSettings } = useArsas();
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -68,7 +68,7 @@ export const VehicleDbView: React.FC = () => {
           {currentUser.role === 'Admin' ? (
             <button
               type="button"
-              onClick={() => setActiveView('master-config')}
+              onClick={() => openSettings('vehicles')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/25"
             >
               <Settings className="h-3.5 w-3.5" />

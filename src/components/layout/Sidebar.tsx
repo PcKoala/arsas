@@ -1,220 +1,150 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Camera,
-  ChevronDown,
-  ChevronRight,
-  Database,
+  Car,
+  LayoutDashboard,
+  ListChecks,
   Lock,
-  Map,
-  ScanLine,
-  ScrollText,
+  MapPinned,
   Settings,
-  Wrench,
+  Video,
   X,
 } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { NavView } from '../../types/arsas';
+import { SimulatedLabel } from '../ui';
 
 interface SidebarProps {
   isOpenMobile: boolean;
   onCloseMobile: () => void;
 }
 
+interface NavItem {
+  view: NavView;
+  label: string;
+  icon: React.ReactNode;
+  count?: number;
+}
+
 export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile }) => {
-  const {
-    activeView,
-    setActiveView,
-    currentUser,
-    cameras,
-    filteredCameras,
-    filteredEvents,
-    filteredDetections,
-  } = useArsas();
+  const { activeView, setActiveView, currentUser, cameras, trafficEvents } = useArsas();
 
-  const [eventsExpanded, setEventsExpanded] = useState(true);
-
-  const isAdmin = currentUser.role === 'Admin';
-  const isOperatorOrAdmin = currentUser.role === 'Admin' || currentUser.role === 'Operator';
-
+  const canSeeSettings = currentUser.role === 'Admin' || currentUser.role === 'Operator';
   const onlineCount = cameras.filter((c) => c.status === 'online').length;
   const maintCount = cameras.filter((c) => c.status === 'maintenance').length;
   const offlineCount = cameras.filter((c) => c.status === 'offline').length;
+
+  const items: NavItem[] = [
+    { view: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-5 w-5" /> },
+    { view: 'cams', label: 'Cameras', icon: <Video className="h-5 w-5" />, count: cameras.length },
+    { view: 'map', label: 'Map', icon: <MapPinned className="h-5 w-5" /> },
+    {
+      view: 'events',
+      label: 'Events',
+      icon: <ListChecks className="h-5 w-5" />,
+      count: trafficEvents.length,
+    },
+    { view: 'vehicles', label: 'Vehicles', icon: <Car className="h-5 w-5" /> },
+  ];
+  if (canSeeSettings) {
+    items.push({ view: 'settings', label: 'Settings', icon: <Settings className="h-5 w-5" /> });
+  }
 
   const navigate = (view: NavView) => {
     setActiveView(view);
     onCloseMobile();
   };
 
-  const navBtnClass = (view: NavView) =>
-    `flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition ${
-      activeView === view
-        ? 'border border-cyan-500/40 bg-cyan-500/15 text-cyan-300 shadow-[inset_0_0_12px_rgba(6,182,212,0.1)]'
-        : 'border border-transparent text-slate-300 hover:bg-slate-800/70 hover:text-white'
-    }`;
-
-  const sidebarContent = (
-    <aside className="flex h-full w-56 shrink-0 flex-col justify-between border-r border-slate-800 bg-slate-900/90 p-3">
-      <div className="space-y-1.5 overflow-y-auto">
-        <div className="mb-2 flex items-center justify-between px-1 lg:hidden">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Navigation
-          </span>
+  const content = (
+    <aside className="flex h-full w-60 shrink-0 flex-col justify-between border-r border-slate-200 bg-white">
+      <div className="overflow-y-auto p-3">
+        <div className="mb-2 flex items-center justify-between px-2 lg:hidden">
+          <span className="text-sm font-semibold text-slate-700">Menu</span>
           <button
             type="button"
             onClick={onCloseMobile}
-            className="rounded p-1 text-slate-400 hover:text-white"
+            className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100"
+            aria-label="Close menu"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        <button type="button" onClick={() => navigate('cams')} className={navBtnClass('cams')}>
-          <span className="flex items-center gap-2.5">
-            <Camera className="h-4 w-4 text-cyan-400" />
-            <span>Cams</span>
-          </span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-            {filteredCameras.length}
-          </span>
-        </button>
-
-        <button type="button" onClick={() => navigate('map')} className={navBtnClass('map')}>
-          <span className="flex items-center gap-2.5">
-            <Map className="h-4 w-4 text-cyan-400" />
-            <span>Map</span>
-          </span>
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-            GIS
-          </span>
-        </button>
-
-        {/* Events Collapsible Dropdown */}
-        <div className="pt-1">
-          <button
-            type="button"
-            onClick={() => setEventsExpanded((prev) => !prev)}
-            className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold uppercase tracking-wider text-slate-400 hover:bg-slate-800/40 hover:text-slate-200"
-          >
-            <span>Events</span>
-            {eventsExpanded ? (
-              <ChevronDown className="h-3.5 w-3.5" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" />
-            )}
-          </button>
-
-          {eventsExpanded && (
-            <div className="mt-1 space-y-1 border-l border-slate-800 pl-2.5">
-              <button type="button" onClick={() => navigate('log')} className={navBtnClass('log')}>
-                <span className="flex items-center gap-2">
-                  <ScrollText className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Log</span>
-                </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  {filteredEvents.length}
-                </span>
-              </button>
-
+        <nav aria-label="Main menu" className="space-y-1">
+          {items.map((item) => {
+            const isActive = activeView === item.view;
+            return (
               <button
+                key={item.view}
                 type="button"
-                onClick={() => navigate('anpr')}
-                className={navBtnClass('anpr')}
+                onClick={() => navigate(item.view)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-sm font-medium transition ${
+                  isActive
+                    ? 'bg-navy-50 text-navy-700'
+                    : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                }`}
               >
-                <span className="flex items-center gap-2">
-                  <ScanLine className="h-3.5 w-3.5 text-cyan-400" />
-                  <span>ANPR</span>
+                <span className="flex items-center gap-3">
+                  <span className={isActive ? 'text-navy-700' : 'text-slate-500'}>{item.icon}</span>
+                  {item.label}
                 </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                  {filteredDetections.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('veh-db')}
-                className={navBtnClass('veh-db')}
-              >
-                <span className="flex items-center gap-2">
-                  <Database className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Veh DB</span>
-                </span>
-              </button>
-
-              {isOperatorOrAdmin && (
-                <button
-                  type="button"
-                  onClick={() => navigate('sim-maint')}
-                  className={navBtnClass('sim-maint')}
-                >
-                  <span className="flex items-center gap-2 text-left">
-                    <Wrench className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span className="leading-tight">Simulation &amp; Maintenance</span>
+                {item.count !== undefined && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                    {item.count}
                   </span>
-                </button>
-              )}
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => navigate('master-config')}
-                  className={navBtnClass('master-config')}
-                >
-                  <span className="flex items-center gap-2">
-                    <Settings className="h-3.5 w-3.5 text-cyan-400" />
-                    <span>Master Config</span>
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
-      {/* Bottom Fleet Health & Role Mode Card */}
-      <div className="space-y-2.5 border-t border-slate-800 pt-3">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Camera Fleet Status
+      <div className="space-y-3 border-t border-slate-200 p-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Camera status
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-1.5 text-center font-mono text-[10px]">
-            <div className="rounded bg-emerald-500/10 py-1 text-emerald-300">
-              <div className="text-xs font-bold">{onlineCount}</div>
-              <div>ON</div>
-            </div>
-            <div className="rounded bg-amber-500/10 py-1 text-amber-300">
-              <div className="text-xs font-bold">{maintCount}</div>
-              <div>MNT</div>
-            </div>
-            <div className="rounded bg-red-500/10 py-1 text-red-300">
-              <div className="text-xs font-bold">{offlineCount}</div>
-              <div>OFF</div>
-            </div>
-          </div>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            <li className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-slate-700">
+                <span className="h-2.5 w-2.5 rounded-full bg-green-600" aria-hidden /> Online
+              </span>
+              <span className="font-medium text-slate-900">{onlineCount}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-slate-700">
+                <span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden /> Maintenance
+              </span>
+              <span className="font-medium text-slate-900">{maintCount}</span>
+            </li>
+            <li className="flex items-center justify-between">
+              <span className="flex items-center gap-2 text-slate-700">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-600" aria-hidden /> Offline
+              </span>
+              <span className="font-medium text-slate-900">{offlineCount}</span>
+            </li>
+          </ul>
         </div>
 
         {currentUser.role === 'Viewer' && (
-          <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/50 px-2.5 py-2 text-[11px] text-slate-300">
-            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-            <span>Read-Only Audit Mode</span>
+          <div className="flex items-center gap-2 rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-700">
+            <Lock className="h-4 w-4 shrink-0 text-slate-500" />
+            View only — changes are disabled
           </div>
         )}
+
+        <SimulatedLabel className="md:hidden" />
       </div>
     </aside>
   );
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <div className="hidden h-full lg:block">{sidebarContent}</div>
-
-      {/* Mobile Drawer */}
+      <div className="hidden h-full lg:block">{content}</div>
       {isOpenMobile && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs"
-            onClick={onCloseMobile}
-          />
-          <div className="relative z-10 h-full">{sidebarContent}</div>
+          <div className="fixed inset-0 bg-slate-900/30" onClick={onCloseMobile} />
+          <div className="relative z-10 h-full">{content}</div>
         </div>
       )}
     </>
