@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { LocationType } from '../../types/arsas';
-import { SCENE_H, SCENE_W } from '../../simulation/trafficScene';
-import { SignalState, SimView, createEngine } from '../../simulation/engine';
+import { SCENE_H, SCENE_W } from '../../simulation/shared';
+import { SignalState, createEngine } from '../../simulation/engine';
 
 interface TrafficSimulationProps {
   /** Seeds the scene so each camera has its own traffic. */
@@ -12,8 +12,6 @@ interface TrafficSimulationProps {
   size: 'card' | 'focus' | 'fullscreen';
   /** Accessible description of the picture. */
   label: string;
-  /** 'top' (overhead) or 'perspective' (pole-mounted camera). */
-  view?: SimView;
   /** Called after each drawn frame with the simulated time and traffic light. */
   onFrame?: (t: number, signal?: SignalState) => void;
 }
@@ -33,7 +31,6 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
   locationType,
   size,
   label,
-  view = 'top',
   onFrame,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -45,7 +42,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const scene = createEngine(view, cameraId, speedLimitKmh, locationType);
+    const scene = createEngine(cameraId, speedLimitKmh, locationType);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const frameInterval = size === 'card' ? 1000 / 30 : 0;
 
@@ -152,7 +149,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       cancelAnimationFrame(frame);
       window.clearInterval(stillTimer);
     };
-  }, [cameraId, speedLimitKmh, locationType, size, view]);
+  }, [cameraId, speedLimitKmh, locationType, size]);
 
   return (
     <canvas ref={canvasRef} role="img" aria-label={label} className="block h-full w-full" data-testid="traffic-simulation" />

@@ -38,11 +38,20 @@ account decides the role; there is no role picker.
 ## Camera view
 
 - Cameras without a stream address show an **animated traffic simulation**
-  (canvas, no video files), labelled "Simulation". The scene depends on the
-  location type: toll road, toll gate, intersection (main road), school zone or
-  port. Each camera has its own traffic.
-- When a vehicle crosses the detection line it is boxed with a demo plate and
-  speed; the box is red only if it is over the camera's speed limit.
+  (canvas, no video files), seen from a camera on a pole about 6 m up, looking
+  down the road (ETLE style). Every view is labelled "Simulation" and shows the
+  camera ID, location, date and time, and speed limit.
+- The scene follows the location type:
+  - **Main road**: junction with stop line, zebra crossing and a traffic light
+    cycle. Vehicles stop on red; a driver who runs it is flagged "RED LIGHT".
+  - **Toll road**: wide carriageway, median barrier, sign gantry; no motorbikes.
+  - **Toll gate**: booths under a "GERBANG TOL" canopy; vehicles slow through
+    them and speed up towards the camera.
+  - **School zone**: two-lane road, zebra crossing, school building and sign.
+  - **Port**: container yard, warehouses and cranes; mostly trucks.
+- Vehicles entering the detection area are boxed with a demo plate and speed;
+  the box is red only for speeding (over the camera's limit) or a red-light
+  violation.
 - Offline cameras show "Feed unavailable"; cameras under maintenance show that.
 - The simulation only animates while it is on screen and the tab is visible.
   With "reduce motion" turned on it shows a still picture that updates every

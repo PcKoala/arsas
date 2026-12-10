@@ -1,17 +1,10 @@
 import type { LocationType } from '../types/arsas';
-import {
-  advanceScene,
-  createScene,
-  drawBackground,
-  drawDynamic,
-  sceneKindFor,
-  stepScene,
-} from './trafficScene';
 import { PerspectiveScene } from './perspectiveScene';
+import { sceneKindFor } from './shared';
 
 export type SignalState = 'green' | 'amber' | 'red';
 
-/** What the canvas component needs from a traffic scene, whatever its view. */
+/** What the canvas component needs from a traffic scene. */
 export interface SimEngine {
   /** Seconds of simulated time since the scene started. */
   readonly t: number;
@@ -25,23 +18,7 @@ export interface SimEngine {
   drawDynamic(ctx: CanvasRenderingContext2D, labelSize: number): void;
 }
 
-export type SimView = 'top' | 'perspective';
-
-export function createEngine(
-  view: SimView,
-  cameraId: string,
-  speedLimitKmh: number,
-  locationType?: LocationType,
-): SimEngine {
-  if (view === 'perspective') return new PerspectiveScene(cameraId, speedLimitKmh);
-  const scene = createScene(sceneKindFor(locationType), cameraId, speedLimitKmh);
-  return {
-    get t() {
-      return scene.t;
-    },
-    step: (dt) => stepScene(scene, dt),
-    advance: (seconds) => advanceScene(scene, seconds),
-    drawBackground: (ctx) => drawBackground(ctx, scene),
-    drawDynamic: (ctx, labelSize) => drawDynamic(ctx, scene, labelSize),
-  };
+/** Pole-camera (ETLE-style) scene for a camera; the layout follows the location type. */
+export function createEngine(cameraId: string, speedLimitKmh: number, locationType?: LocationType): SimEngine {
+  return new PerspectiveScene(cameraId, speedLimitKmh, sceneKindFor(locationType));
 }

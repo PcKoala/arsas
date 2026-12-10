@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { Camera, CameraLocation } from '../../types/arsas';
-import { formatDateTime, formatTimeHms } from '../../utils/formatters';
+import { formatDateTime } from '../../utils/formatters';
+import { sceneKindFor } from '../../simulation/shared';
 import type { SignalState } from '../../simulation/engine';
 import { isAllowedStreamUrl, isHlsUrl } from '../../utils/video';
 import { TrafficSimulation } from './TrafficSimulation';
@@ -15,12 +16,6 @@ interface CameraVideoFeedProps {
   size: FeedSize;
 }
 
-/**
- * Cameras shown with the pole-mounted (ETLE-style) perspective view.
- * Preview: one camera for approval before it is applied to all cameras.
- */
-const PERSPECTIVE_CAMERA_IDS = new Set(['CAM-03']);
-
 /** A live stream that has not produced a picture after this long counts as unavailable. */
 const STREAM_TIMEOUT_MS = 15_000;
 
@@ -29,7 +24,8 @@ const STREAM_TIMEOUT_MS = 15_000;
  * - Offline: "Feed unavailable". Under maintenance: its status.
  * - With a stream address (set by an Admin): plays the stream with NO simulated overlay,
  *   only a "Live stream" label.
- * - Without one: an animated traffic simulation, labelled "Simulation".
+ * - Without one: an animated traffic simulation seen from a pole-mounted camera,
+ *   labelled "Simulation".
  */
 export const CameraVideoFeed: React.FC<CameraVideoFeedProps> = ({ camera, location, currentTimeMs, size }) => {
   const streamUrl = camera.streamUrl?.trim() ?? '';
@@ -50,38 +46,8 @@ export const CameraVideoFeed: React.FC<CameraVideoFeedProps> = ({ camera, locati
         allowRetry={isLarge}
       />
     );
-  } else if (PERSPECTIVE_CAMERA_IDS.has(camera.id)) {
-    content = <PerspectiveFeed camera={camera} location={location} currentTimeMs={currentTimeMs} size={size} />;
   } else {
-    content = (
-      <>
-        <TrafficSimulation
-          cameraId={camera.id}
-          speedLimitKmh={camera.speedLimitKmh}
-          locationType={location?.locationType}
-          size={size}
-          label={`${camera.cameraName}: traffic simulation`}
-        />
-        <div className="pointer-events-none absolute top-2 right-2 left-2 flex items-start justify-between gap-2">
-          <span className="rounded bg-white/90 px-2 py-0.5 text-xs font-medium text-slate-800 tabular-nums">
-            {formatTimeHms(currentTimeMs)}
-          </span>
-          <span className="rounded bg-white/90 px-2 py-0.5 text-xs font-medium text-slate-800">
-            Limit {camera.speedLimitKmh} km/h
-          </span>
-        </div>
-        <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-end justify-between gap-2">
-          {isLarge && location ? (
-            <span className="max-w-[60%] truncate rounded bg-slate-900/60 px-2 py-0.5 text-xs text-white">
-              {location.locationName}
-            </span>
-          ) : (
-            <span />
-          )}
-          <span className="rounded bg-slate-900/75 px-2 py-0.5 text-xs font-medium text-white">Simulation</span>
-        </div>
-      </>
-    );
+    content = <PerspectiveFeed camera={camera} location={location} currentTimeMs={currentTimeMs} size={size} />;
   }
 
   return (
@@ -140,6 +106,8 @@ const PerspectiveFeed: React.FC<{
   }, []);
 
   const small = size === 'card';
+  // Only junction cameras have a traffic light to show.
+  const hasSignal = sceneKindFor(location?.locationType) === 'intersection';
   const chip = `rounded bg-slate-950/65 px-2 py-0.5 text-white ${small ? 'text-[11px]' : 'text-xs'}`;
 
   return (
@@ -149,7 +117,6 @@ const PerspectiveFeed: React.FC<{
         speedLimitKmh={camera.speedLimitKmh}
         locationType={location?.locationType}
         size={size}
-        view="perspective"
         onFrame={onFrame}
         label={`${camera.cameraName}: traffic simulation, view from a camera on a traffic-light pole`}
       />
@@ -164,11 +131,15 @@ const PerspectiveFeed: React.FC<{
       </div>
       <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-end justify-between gap-2">
         <span className={`${chip} inline-flex items-center gap-1.5`}>
-          <span ref={dotRef} className="h-2 w-2 rounded-full bg-slate-400" aria-hidden />
-          <span>
-            Signal <span ref={signalTextRef}>–</span>
-          </span>
-          <span className="text-slate-300">·</span>
+          {hasSignal && (
+            <>
+              <span ref={dotRef} className="h-2 w-2 rounded-full bg-slate-400" aria-hidden />
+              <span>
+                Signal <span ref={signalTextRef}>–</span>
+              </span>
+              <span className="text-slate-300">·</span>
+            </>
+          )}
           <span>Limit {camera.speedLimitKmh} km/h</span>
         </span>
         <span className={`${chip} font-medium`}>Simulation</span>

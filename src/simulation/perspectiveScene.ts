@@ -1,6 +1,7 @@
 /**
- * ETLE-style traffic scene: the view from a camera on a traffic-light pole, about 6 m up,
- * looking down the approach to an intersection. Vehicles drive towards the camera.
+ * ETLE-style traffic scene: the view from a camera on a pole, about 6 m up, looking down
+ * the road. Vehicles drive towards the camera. The layout depends on the location type:
+ * intersection (with traffic lights), toll road, toll gate, school zone or port.
  *
  * World units are metres: X to the camera's right, Y up, Z away from the camera along the
  * road. The picture is drawn in the 640 x 360 scene space used by the canvas component.
@@ -13,6 +14,7 @@ import {
   CONTAINER_COLORS,
   HELMET_COLORS,
   Rand,
+  SceneKind,
   VEHICLE_SPECS,
   VehicleKind,
   between,
@@ -21,7 +23,7 @@ import {
   mulberry32,
   pick,
   pickWeighted,
-} from './trafficScene';
+} from './shared';
 
 /* ------------------------------------------------------------------ */
 /* Camera and projection                                               */
@@ -140,23 +142,85 @@ function drawWorldBox(ctx: Ctx, x0: number, x1: number, z0: number, z1: number, 
   faces.forEach((f) => f.visible && fillWorld(ctx, f.pts, shade(color, f.k)));
 }
 
+/**
+ * Text drawn onto a projected quad [top-left, top-right, bottom-right, bottom-left].
+ * An affine fit is close enough for plates, signs and panels at these sizes.
+ */
+function drawQuadText(ctx: Ctx, q: Pt[], lines: string[], color: string) {
+  const [tl, tr, , bl] = q;
+  const width = Math.hypot(tr.x - tl.x, tr.y - tl.y);
+  const height = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  if (width < 16 || height < 3) return;
+  const uw = 100;
+  const uh = (100 * height) / width;
+  ctx.save();
+  ctx.transform((tr.x - tl.x) / uw, (tr.y - tl.y) / uw, (bl.x - tl.x) / uh, (bl.y - tl.y) / uh, tl.x, tl.y);
+  const size = uh / (lines.length * 1.3);
+  ctx.fillStyle = color;
+  ctx.font = `700 ${size}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  lines.forEach((text, i) => ctx.fillText(text, uw / 2, (uh * (i + 0.5)) / lines.length + size * 0.05, uw * 0.92));
+  ctx.restore();
+}
+
+/** A scenery box with its floor bands and text panel. */
+function drawProp(ctx: Ctx, p: Prop) {
+  drawWorldBox(ctx, p.x0, p.x1, p.z0, p.z1, p.y0, p.y1, p.color);
+
+  // The side facing the road, if it can be seen.
+  const sideX = p.x0 > CAM.x ? p.x0 - 0.01 : p.x1 < CAM.x ? p.x1 + 0.01 : null;
+  if (p.bands && sideX !== null) {
+    for (let y = p.y0 + p.bands; y < p.y1 - 0.6; y += p.bands) {
+      const top = Math.min(y + p.bands * 0.34, p.y1 - 0.3);
+      fillWorld(
+        ctx,
+        [
+          { x: sideX, y, z: p.z0 + 0.4 },
+          { x: sideX, y, z: p.z1 - 0.4 },
+          { x: sideX, y: top, z: p.z1 - 0.4 },
+          { x: sideX, y: top, z: p.z0 + 0.4 },
+        ],
+        shade(p.color, 0.72),
+      );
+    }
+  }
+
+  if (!p.text) return;
+  let corners: Vec3[] | null = null;
+  if (p.text.face === 'front' && CAM.z < p.z0) {
+    const z = p.z0 - 0.01;
+    corners = [
+      { x: p.x0, y: p.y1, z },
+      { x: p.x1, y: p.y1, z },
+      { x: p.x1, y: p.y0, z },
+      { x: p.x0, y: p.y0, z },
+    ];
+  } else if (p.text.face === 'side' && sideX !== null) {
+    // A panel near the top of the facade, read from left to right on screen.
+    const mid = (p.z0 + p.z1) / 2;
+    const [zl, zr] = sideX > CAM.x ? [mid + 7, mid - 7] : [mid - 7, mid + 7];
+    const yTop = p.y1 - 0.6;
+    const yBottom = p.y1 - 3;
+    corners = [
+      { x: sideX, y: yTop, z: zl },
+      { x: sideX, y: yTop, z: zr },
+      { x: sideX, y: yBottom, z: zr },
+      { x: sideX, y: yBottom, z: zl },
+    ];
+  }
+  if (!corners) return;
+  const q = projectPolygon(corners);
+  if (!q || q.length !== 4) return;
+  if (p.text.bg) fillPoly(ctx, q, p.text.bg);
+  drawQuadText(ctx, q, p.text.lines, p.text.fg);
+}
+
 /* ------------------------------------------------------------------ */
-/* Road layout                                                         */
+/* Road layouts                                                        */
 /* ------------------------------------------------------------------ */
 
-// Approach carriageway (towards the camera) and the opposite one, left-hand traffic.
-const APPROACH = { x0: -4, x1: 6.5 };
-const MEDIAN = { x0: -5.5, x1: -4 };
-const OPPOSITE = { x0: -16, x1: -5.5 };
-const SIDEWALK_R = { x0: 6.5, x1: 10 };
-const SIDEWALK_L = { x0: -19.5, x1: -16 };
-const CROSS_ROAD = { z0: 9.5, z1: 16 };
-const ZEBRA = { z0: 16.4, z1: 19.8 };
-const STOP_LINE_Z = 20.6;
-/** Vehicles entering this distance are inside the stop-line area and get detected. */
-const DETECT_Z = 30;
 const FAR_Z = 420;
-
 const SPAWN_Z = 330;
 const CYCLE = 32;
 
@@ -165,6 +229,295 @@ export function signalAt(group: 'main' | 'cross', t: number): SignalState {
   if (group === 'main') return p < 16 ? 'green' : p < 19 ? 'amber' : 'red';
   return p >= 20 && p < 28 ? 'green' : p >= 28 && p < 31 ? 'amber' : 'red';
 }
+
+type Mix = ReadonlyArray<readonly [VehicleKind, number]>;
+interface LaneSpec {
+  x: number;
+  mix: Mix;
+  rate: number;
+}
+interface Span {
+  x0: number;
+  x1: number;
+}
+/** Raised scenery: an axis-aligned box, optionally with floor bands or a text panel. */
+interface Prop {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  y0: number;
+  y1: number;
+  color: string;
+  /** Floor bands every this many metres on the side facing the road. */
+  bands?: number;
+  text?: { lines: string[]; fg: string; bg?: string; face: 'front' | 'side' };
+}
+interface Layout {
+  approach: Span;
+  opposite: Span;
+  /** Ground strips beside the carriageways (footpaths, shoulders). */
+  strips: Array<Span & { color: string; y: number; zStart: number }>;
+  median?: Span & { h: number; color: string; zStart: number };
+  approachLanes: LaneSpec[];
+  recedeLanes: LaneSpec[];
+  /** Dashed lane lines (x positions). */
+  dashed: number[];
+  /** Vehicles entering this distance get detected (boxed with plate and speed). */
+  detectZ: number;
+  /** Signalised junction in front of the camera. */
+  junction?: { stopLineZ: number; zebra: { z0: number; z1: number }; crossRoad: { z0: number; z1: number } };
+  /** Pedestrian crossing without traffic lights. */
+  zebra?: { z0: number; z1: number };
+  /** Lower speed between two distances, e.g. through toll booths. */
+  slow?: { z0: number; z1: number; kmh: number };
+  ground: string;
+  props: (r: Rand, limitKmh: number) => Prop[];
+}
+
+const FAST: Mix = [['car', 6], ['suv', 3], ['bus', 0.5]];
+const MIXED: Mix = [['car', 4], ['suv', 1.5], ['motorbike', 2], ['bus', 0.6], ['truck', 0.6]];
+const KERB: Mix = [['motorbike', 7], ['car', 2], ['truck', 0.4]];
+// No motorbikes on toll roads.
+const TOLL_FAST: Mix = [['car', 6], ['suv', 3], ['bus', 0.4]];
+const TOLL_SLOW: Mix = [['car', 3], ['suv', 1.5], ['truck', 2], ['bus', 0.8], ['container', 1]];
+const FREIGHT: Mix = [['container', 5], ['truck', 3], ['car', 1]];
+const PORT_MIXED: Mix = [['container', 2], ['truck', 2], ['car', 2], ['motorbike', 1.5]];
+const SCHOOL_MIX: Mix = [['motorbike', 6], ['car', 3.5], ['suv', 1], ['bus', 0.3]];
+
+const BUILDING_COLORS = ['#c9ccd1', '#b7bcc4', '#d6d3cc', '#a9b1bb', '#c4c0b6', '#9fa8b3'];
+const POLE = '#6b7280';
+const FOOTPATH = '#cfcdc7';
+
+const box = (
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  y0: number,
+  y1: number,
+  color: string,
+  extra: Partial<Prop> = {},
+): Prop => ({ x0, x1, z0, z1, y0, y1, color, ...extra });
+
+/** A row of buildings along one side of the road. */
+function buildingRow(
+  r: Rand,
+  side: Span,
+  zFrom: number,
+  hMin: number,
+  hMax: number,
+  len: [number, number] = [18, 46],
+  gap: [number, number] = [6, 14],
+): Prop[] {
+  const out: Prop[] = [];
+  let z = zFrom + r() * 6;
+  while (z < FAR_Z) {
+    const l = between(r, len[0], len[1]);
+    out.push(box(side.x0, side.x1, z, z + l, 0, between(r, hMin, hMax), pick(r, BUILDING_COLORS), { bands: 3.5 }));
+    z += l + between(r, gap[0], gap[1]);
+  }
+  return out;
+}
+
+/** Street lights: a pole at x with an arm reaching over the road towards armTo. */
+function streetLights(x: number, armTo: number, zFrom: number, step: number, base = 0): Prop[] {
+  const out: Prop[] = [];
+  for (let z = zFrom; z < 300; z += step) {
+    out.push(box(x - 0.1, x + 0.1, z, z + 0.2, base, 9, POLE));
+    out.push(box(Math.min(x, armTo), Math.max(x, armTo), z, z + 0.2, 8.8, 9, POLE));
+  }
+  return out;
+}
+
+/** Toll road scenery shared by the toll road and toll gate views. */
+function tollScenery(r: Rand): Prop[] {
+  const out: Prop[] = [
+    box(9.6, 9.9, 7, FAR_Z, 0, 3, '#b8bcc2'),
+    box(-19.4, -19.1, 7, FAR_Z, 0, 3, '#b8bcc2'),
+    ...buildingRow(r, { x0: 30, x1: 60 }, 60, 8, 30, [20, 50], [10, 30]),
+    ...buildingRow(r, { x0: -70, x1: -40 }, 60, 8, 30, [20, 50], [10, 30]),
+  ];
+  // Double-arm lights on the median
+  for (let z = 24; z < 300; z += 40) {
+    out.push(box(-4.85, -4.65, z, z + 0.2, 0.9, 11, POLE));
+    out.push(box(-7.6, -1.9, z, z + 0.2, 10.8, 11, POLE));
+  }
+  return out;
+}
+
+const STANDARD_ROAD = {
+  approach: { x0: -4, x1: 6.5 },
+  opposite: { x0: -16, x1: -5.5 },
+  dashed: [-0.5, 3, -9, -12.5],
+};
+
+const LAYOUTS: Record<SceneKind, Layout> = {
+  intersection: {
+    ...STANDARD_ROAD,
+    strips: [
+      { x0: 6.5, x1: 10, color: FOOTPATH, y: 0.15, zStart: 20.8 },
+      { x0: -19.5, x1: -16, color: FOOTPATH, y: 0.15, zStart: 20.8 },
+    ],
+    median: { x0: -5.5, x1: -4, h: 0.3, color: '#a9acb0', zStart: 21.8 },
+    approachLanes: [
+      { x: -2.25, mix: FAST, rate: 0.12 },
+      { x: 1.25, mix: MIXED, rate: 0.15 },
+      { x: 4.75, mix: KERB, rate: 0.2 },
+    ],
+    recedeLanes: [
+      { x: -7.25, mix: FAST, rate: 0.16 },
+      { x: -10.75, mix: MIXED, rate: 0.18 },
+      { x: -14.25, mix: KERB, rate: 0.24 },
+    ],
+    detectZ: 30,
+    junction: { stopLineZ: 20.6, zebra: { z0: 16.4, z1: 19.8 }, crossRoad: { z0: 9.5, z1: 16 } },
+    ground: '#b9b7b1',
+    props: (r) => [
+      ...buildingRow(r, { x0: 12, x1: 40 }, 24, 12, 70),
+      ...buildingRow(r, { x0: -48, x1: -21 }, 24, 12, 70),
+      ...streetLights(7.7, 5.6, 32, 34),
+    ],
+  },
+  toll: {
+    ...STANDARD_ROAD,
+    strips: [
+      { x0: 6.5, x1: 9, color: '#686c72', y: 0.005, zStart: 7 },
+      { x0: -18.5, x1: -16, color: '#686c72', y: 0.005, zStart: 7 },
+    ],
+    median: { x0: -5.5, x1: -4, h: 0.9, color: '#c7c9cc', zStart: 7 },
+    approachLanes: [
+      { x: -2.25, mix: TOLL_FAST, rate: 0.26 },
+      { x: 1.25, mix: TOLL_FAST, rate: 0.26 },
+      { x: 4.75, mix: TOLL_SLOW, rate: 0.2 },
+    ],
+    recedeLanes: [
+      { x: -7.25, mix: TOLL_FAST, rate: 0.26 },
+      { x: -10.75, mix: TOLL_FAST, rate: 0.26 },
+      { x: -14.25, mix: TOLL_SLOW, rate: 0.2 },
+    ],
+    detectZ: 60,
+    ground: '#bdb9ab',
+    props: (r) => [
+      ...tollScenery(r),
+      // Overhead sign gantry
+      box(8.2, 8.6, 130, 130.4, 0, 7.6, '#8b929b'),
+      box(-17.9, -17.5, 130, 130.4, 0, 7.6, '#8b929b'),
+      box(-17.9, 8.6, 130, 130.4, 7.2, 7.6, '#8b929b'),
+      box(-3.6, 6.2, 129.8, 130, 7.6, 10.2, '#1e40af', {
+        text: { lines: ['Next exit', '2 km'], fg: '#ffffff', face: 'front' },
+      }),
+    ],
+  },
+  tollgate: {
+    ...STANDARD_ROAD,
+    strips: [
+      { x0: 6.5, x1: 9, color: '#686c72', y: 0.005, zStart: 7 },
+      { x0: -18.5, x1: -16, color: '#686c72', y: 0.005, zStart: 7 },
+    ],
+    median: { x0: -5.5, x1: -4, h: 0.9, color: '#c7c9cc', zStart: 7 },
+    approachLanes: [
+      { x: -2.25, mix: TOLL_FAST, rate: 0.11 },
+      { x: 1.25, mix: TOLL_FAST, rate: 0.11 },
+      { x: 4.75, mix: TOLL_SLOW, rate: 0.1 },
+    ],
+    recedeLanes: [
+      { x: -7.25, mix: TOLL_FAST, rate: 0.11 },
+      { x: -10.75, mix: TOLL_FAST, rate: 0.11 },
+      { x: -14.25, mix: TOLL_SLOW, rate: 0.1 },
+    ],
+    detectZ: 32,
+    slow: { z0: 44, z1: 58, kmh: 20 },
+    ground: '#bdb9ab',
+    props: (r) => {
+      const out = tollScenery(r);
+      // Booth islands with cabins and pillars, under a canopy
+      [-16.4, -12.5, -9, -4.75, -0.5, 3, 6.9].forEach((x) => {
+        out.push(box(x - 0.45, x + 0.45, 43, 59, 0, 0.25, '#d1d5db'));
+        out.push(box(x - 0.35, x + 0.35, 48, 51, 0.25, 2.7, '#e2e8f0', { bands: 1.2 }));
+        out.push(box(x - 0.15, x + 0.15, 45.4, 45.7, 0.25, 6.4, '#9ca3af'));
+        out.push(box(x - 0.15, x + 0.15, 55.3, 55.6, 0.25, 6.4, '#9ca3af'));
+      });
+      out.push(
+        box(-17.5, 8, 45, 56, 6.4, 7.4, '#1e3a5f', { text: { lines: ['GERBANG TOL'], fg: '#ffffff', face: 'front' } }),
+      );
+      return out;
+    },
+  },
+  school: {
+    approach: { x0: -0.5, x1: 3 },
+    opposite: { x0: -4, x1: -0.5 },
+    dashed: [],
+    strips: [
+      { x0: 3, x1: 5.6, color: FOOTPATH, y: 0.15, zStart: 7 },
+      { x0: -6.6, x1: -4, color: FOOTPATH, y: 0.15, zStart: 7 },
+    ],
+    approachLanes: [{ x: 1.25, mix: SCHOOL_MIX, rate: 0.13 }],
+    recedeLanes: [{ x: -2.25, mix: SCHOOL_MIX, rate: 0.16 }],
+    detectZ: 30,
+    zebra: { z0: 17, z1: 20.5 },
+    ground: '#b9b7b1',
+    props: (r, limit) => [
+      box(5.7, 5.8, 22, 170, 0, 1.5, POLE),
+      box(8, 34, 24, 66, 0, 9, '#d9d4c7', {
+        bands: 3.5,
+        text: { lines: ['SCHOOL'], fg: '#1e3a5f', bg: '#f8fafc', face: 'side' },
+      }),
+      box(8, 28, 72, 112, 0, 12, '#cfc9bb', { bands: 3.5 }),
+      ...buildingRow(r, { x0: 10, x1: 30 }, 118, 6, 14),
+      ...buildingRow(r, { x0: -18, x1: -8 }, 22, 5, 9, [8, 14], [3, 6]),
+      // School zone sign on the footpath
+      box(4.6, 4.7, 28, 28.1, 0.15, 2.2, POLE),
+      box(3.9, 5.4, 27.95, 28, 2.2, 3.5, '#f8fafc', {
+        text: { lines: ['SCHOOL ZONE', `${limit} km/h`], fg: '#0f172a', face: 'front' },
+      }),
+      ...streetLights(-6.2, -4.4, 30, 30, 0.15),
+    ],
+  },
+  port: {
+    approach: { x0: -0.5, x1: 6.5 },
+    opposite: { x0: -8.5, x1: -1.5 },
+    dashed: [3, -5],
+    strips: [
+      { x0: 6.5, x1: 9.3, color: '#c5c2ba', y: 0.05, zStart: 7 },
+      { x0: -11, x1: -8.5, color: '#c5c2ba', y: 0.05, zStart: 7 },
+    ],
+    median: { x0: -1.5, x1: -0.5, h: 0.3, color: '#a9acb0', zStart: 7 },
+    approachLanes: [
+      { x: 1.25, mix: PORT_MIXED, rate: 0.1 },
+      { x: 4.75, mix: FREIGHT, rate: 0.14 },
+    ],
+    recedeLanes: [
+      { x: -3.25, mix: PORT_MIXED, rate: 0.14 },
+      { x: -6.75, mix: FREIGHT, rate: 0.14 },
+    ],
+    detectZ: 40,
+    ground: '#bdb9ad',
+    props: (r) => {
+      const out: Prop[] = [box(9.3, 9.4, 7, FAR_Z, 0, 2.4, POLE), ...streetLights(7.7, 5.6, 30, 36)];
+      // Container stacks in the yard
+      for (let x = 11; x < 38; x += 3) {
+        for (let z = 24; z < 300; z += 13.2) {
+          if (r() < 0.12) continue;
+          const levels = 1 + Math.floor(r() * 4);
+          for (let l = 0; l < levels; l += 1) {
+            out.push(box(x, x + 2.44, z, z + 12.2, l * 2.6, (l + 1) * 2.6, pick(r, CONTAINER_COLORS)));
+          }
+        }
+      }
+      // Warehouses and quay cranes on the other side
+      out.push(...buildingRow(r, { x0: -40, x1: -14 }, 20, 8, 12, [40, 80], [8, 14]));
+      [90, 170, 250].forEach((z) => {
+        [z, z + 14].forEach((zz) => {
+          out.push(box(-52, -51, zz, zz + 1, 0, 42, '#334155'));
+          out.push(box(-64, -63, zz, zz + 1, 0, 42, '#334155'));
+          out.push(box(-72, -30, zz, zz + 1, 40, 42, '#334155'));
+        });
+      });
+      return out;
+    },
+  },
+};
 
 /* ------------------------------------------------------------------ */
 /* Vehicles as simple 3D models                                        */
@@ -328,8 +681,9 @@ interface Lane {
   group: 'main' | 'cross';
   stopS?: number;
   detectS?: number;
+  slow?: { from: number; to: number; kmh: number };
   rate: number;
-  mix: ReadonlyArray<readonly [VehicleKind, number]>;
+  mix: Mix;
   nextSpawn: number;
 }
 
@@ -359,59 +713,45 @@ const kmh = (ms: number) => ms * 3.6;
 
 const along = (lane: Lane, z: number) => (lane.hz < 0 ? lane.z0 - z : z - lane.z0);
 
-function buildLanes(): Lane[] {
-  const fast: Lane['mix'] = [['car', 6], ['suv', 3], ['bus', 0.5]];
-  const mixed: Lane['mix'] = [['car', 4], ['suv', 1.5], ['motorbike', 2], ['bus', 0.6], ['truck', 0.6]];
-  const kerb: Lane['mix'] = [['motorbike', 7], ['car', 2], ['truck', 0.4]];
+function buildLanes(layout: Layout): Lane[] {
   const lanes: Lane[] = [];
-
-  // Towards the camera: lane nearest the median first.
-  [
-    [-2.25, fast, 0.12],
-    [1.25, mixed, 0.15],
-    [4.75, kerb, 0.2],
-  ].forEach(([x, mix, rate]) => {
+  layout.approachLanes.forEach(({ x, mix, rate }) => {
     const lane: Lane = {
       kind: 'approach',
-      x0: x as number,
+      x0: x,
       z0: SPAWN_Z,
       hx: 0,
       hz: -1,
       length: SPAWN_Z + 30,
       group: 'main',
-      rate: rate as number,
-      mix: mix as Lane['mix'],
+      rate,
+      mix,
       nextSpawn: 0,
     };
-    lane.stopS = along(lane, STOP_LINE_Z);
-    lane.detectS = along(lane, DETECT_Z);
+    if (layout.junction) lane.stopS = along(lane, layout.junction.stopLineZ);
+    lane.detectS = along(lane, layout.detectZ);
     lanes.push(lane);
   });
-
-  // Away from the camera, coming out of the junction.
-  [
-    [-7.25, fast, 0.16],
-    [-10.75, mixed, 0.18],
-    [-14.25, kerb, 0.24],
-  ].forEach(([x, mix, rate]) =>
-    lanes.push({
-      kind: 'recede',
-      x0: x as number,
-      z0: -20,
-      hx: 0,
-      hz: 1,
-      length: SPAWN_Z + 40,
-      group: 'main',
-      rate: rate as number,
-      mix: mix as Lane['mix'],
-      nextSpawn: 0,
-    }),
+  layout.recedeLanes.forEach(({ x, mix, rate }) =>
+    lanes.push({ kind: 'recede', x0: x, z0: -20, hx: 0, hz: 1, length: SPAWN_Z + 40, group: 'main', rate, mix, nextSpawn: 0 }),
   );
 
-  // Side road across the junction, just in front of the camera.
-  const crossMix: Lane['mix'] = [['car', 4], ['motorbike', 4], ['suv', 1], ['bus', 0.3]];
-  lanes.push({ kind: 'cross', x0: -70, z0: 14.2, hx: 1, hz: 0, length: 150, group: 'cross', stopS: 49, rate: 0.35, mix: crossMix, nextSpawn: 0 });
-  lanes.push({ kind: 'cross', x0: 70, z0: 11.6, hx: -1, hz: 0, length: 150, group: 'cross', stopS: 58.5, rate: 0.35, mix: crossMix, nextSpawn: 0 });
+  if (layout.junction) {
+    // Side road across the junction, just in front of the camera.
+    const crossMix: Mix = [['car', 4], ['motorbike', 4], ['suv', 1], ['bus', 0.3]];
+    lanes.push({ kind: 'cross', x0: -70, z0: 14.2, hx: 1, hz: 0, length: 150, group: 'cross', stopS: 49, rate: 0.35, mix: crossMix, nextSpawn: 0 });
+    lanes.push({ kind: 'cross', x0: 70, z0: 11.6, hx: -1, hz: 0, length: 150, group: 'cross', stopS: 58.5, rate: 0.35, mix: crossMix, nextSpawn: 0 });
+  }
+
+  const slow = layout.slow;
+  if (slow) {
+    lanes.forEach((lane) => {
+      const a = along(lane, slow.z0);
+      const b = along(lane, slow.z1);
+      // Start braking well before the slow section.
+      lane.slow = { from: Math.min(a, b) - 30, to: Math.max(a, b), kmh: slow.kmh };
+    });
+  }
   return lanes;
 }
 
@@ -419,52 +759,39 @@ function buildLanes(): Lane[] {
 /* Scene                                                               */
 /* ------------------------------------------------------------------ */
 
-interface Building {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  h: number;
-  color: string;
+/** Distance from the camera to the nearest part of a prop, for painter's order. */
+function propDistance(p: Prop): number {
+  const dx = Math.max(0, p.x0 - CAM.x, CAM.x - p.x1);
+  const dz = Math.max(0, p.z0 - CAM.z);
+  return Math.hypot(dx, dz);
 }
-
-const BUILDING_COLORS = ['#c9ccd1', '#b7bcc4', '#d6d3cc', '#a9b1bb', '#c4c0b6', '#9fa8b3'];
 
 export class PerspectiveScene implements SimEngine {
   t = 0;
-  private lanes = buildLanes();
+  private layout: Layout;
+  private lanes: Lane[];
   private vehicles: Vehicle[] = [];
   private rand: Rand;
-  private buildings: Building[] = [];
+  private props: Prop[];
   private limitKmh: number;
 
-  constructor(seed: string, limitKmh: number) {
+  constructor(seed: string, limitKmh: number, kind: SceneKind) {
+    this.layout = LAYOUTS[kind];
     this.limitKmh = Math.max(10, limitKmh);
-    this.rand = mulberry32(hashString(`${seed}:perspective`));
+    this.lanes = buildLanes(this.layout);
+    this.rand = mulberry32(hashString(`${seed}:${kind}:perspective`));
     this.lanes.forEach((l) => (l.nextSpawn = this.rand() * 3));
-    this.buildings = this.makeBuildings();
+    const median = this.layout.median;
+    this.props = [
+      ...(median ? [box(median.x0, median.x1, median.zStart, FAR_Z, 0, median.h, median.color)] : []),
+      ...this.layout.props(mulberry32(hashString(`${seed}:props`)), this.limitKmh),
+    ].sort((a, b) => propDistance(b) - propDistance(a) || a.y0 - b.y0);
     this.advance(40);
   }
 
-  get signal(): SignalState {
-    return signalAt('main', this.t);
-  }
-
-  private makeBuildings(): Building[] {
-    const r = mulberry32(hashString('thamrin'));
-    const out: Building[] = [];
-    [
-      { x0: 12, x1: 40 },
-      { x0: -48, x1: -21 },
-    ].forEach((side) => {
-      let z = 24 + r() * 6;
-      while (z < FAR_Z) {
-        const len = between(r, 18, 46);
-        out.push({ ...side, z0: z, z1: z + len, h: between(r, 12, 70), color: pick(r, BUILDING_COLORS) });
-        z += len + between(r, 6, 14);
-      }
-    });
-    return out;
+  /** Traffic light for the camera's approach; only junctions have one. */
+  get signal(): SignalState | undefined {
+    return this.layout.junction ? signalAt('main', this.t) : undefined;
   }
 
   /* ---------------- Simulation ---------------- */
@@ -527,18 +854,20 @@ export class PerspectiveScene implements SimEngine {
   }
 
   step(dt: number) {
-    const before = signalAt('main', this.t);
+    const hasSignal = Boolean(this.layout.junction);
+    const before = hasSignal ? signalAt('main', this.t) : 'green';
     this.t += dt;
     const t = this.t;
-    const mainLight = signalAt('main', t);
+    const mainLight: SignalState = hasSignal ? signalAt('main', t) : 'green';
     if (before !== 'red' && mainLight === 'red') this.pickRedLightRunner();
 
     this.lanes.forEach((lane) => {
       const inLane = this.vehicles.filter((v) => v.lane === lane).sort((a, b) => b.s - a.s);
-      const light = signalAt(lane.group, t);
+      const light: SignalState = hasSignal ? signalAt(lane.group, t) : 'green';
 
       inLane.forEach((veh, i) => {
         let target = veh.desired;
+        if (lane.slow && veh.s > lane.slow.from && veh.s < lane.slow.to) target = Math.min(target, lane.slow.kmh / 3.6);
         const leader = inLane[i - 1];
         let gap = Infinity;
         let leaderV = target;
@@ -572,7 +901,7 @@ export class PerspectiveScene implements SimEngine {
         }
       });
 
-      // Traffic leaving the junction only flows while the main road has green.
+      // Traffic leaving a junction only flows while the main road has green.
       const canSpawn = lane.kind !== 'recede' || mainLight === 'green';
       if (t >= lane.nextSpawn) {
         const last = inLane[inLane.length - 1];
@@ -595,6 +924,7 @@ export class PerspectiveScene implements SimEngine {
   /* ---------------- Drawing: scenery ---------------- */
 
   drawBackground(ctx: Ctx) {
+    const L = this.layout;
     const horizon = H / 2 - FOCAL * Math.tan(PITCH);
 
     // Sky and distant haze
@@ -603,87 +933,56 @@ export class PerspectiveScene implements SimEngine {
     sky.addColorStop(1, '#eef1f4');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, horizon + 1);
-    ctx.fillStyle = '#b3b6b4';
+    ctx.fillStyle = shade(L.ground, 0.95);
     ctx.fillRect(0, horizon, W, H - horizon);
 
-    // Pavement, cross road, carriageways
-    fillWorld(ctx, groundRect(-80, 80, 7, FAR_Z), '#b9b7b1');
-    fillWorld(ctx, groundRect(SIDEWALK_R.x0, SIDEWALK_R.x1, ZEBRA.z1 + 1, FAR_Z, 0.15), '#cfcdc7');
-    fillWorld(ctx, groundRect(SIDEWALK_L.x0, SIDEWALK_L.x1, ZEBRA.z1 + 1, FAR_Z, 0.15), '#cfcdc7');
-    fillWorld(ctx, groundRect(-80, 80, CROSS_ROAD.z0, CROSS_ROAD.z1), '#575b61');
-    fillWorld(ctx, groundRect(OPPOSITE.x0, APPROACH.x1, CROSS_ROAD.z1, FAR_Z), '#555960');
+    // Ground, footpaths or shoulders, carriageways
+    fillWorld(ctx, groundRect(-120, 120, 7, FAR_Z), L.ground);
+    L.strips.forEach((st) => fillWorld(ctx, groundRect(st.x0, st.x1, st.zStart, FAR_Z, st.y), st.color));
+    if (L.junction) fillWorld(ctx, groundRect(-80, 80, L.junction.crossRoad.z0, L.junction.crossRoad.z1), '#575b61');
+    fillWorld(ctx, groundRect(L.opposite.x0, L.approach.x1, L.junction ? L.junction.crossRoad.z1 : 7, FAR_Z), '#555960');
 
-    // Lane markings (white). Solid near the junction, dashed further back.
+    // Lane markings (white). Near a junction the lane lines are solid.
     const line = (x: number, z0: number, z1: number, w = 0.15) =>
       fillWorld(ctx, groundRect(x - w / 2, x + w / 2, z0, z1, 0.01), '#eef0f2');
     const dashed = (x: number, from: number) => {
       for (let z = from; z < FAR_Z; z += 9) line(x, z, z + 3);
     };
-    [APPROACH.x0 + 0.1, APPROACH.x1 - 0.1, OPPOSITE.x0 + 0.1, OPPOSITE.x1 - 0.1].forEach((x) => line(x, ZEBRA.z1 + 0.4, FAR_Z));
-    [-0.5, 3].forEach((x) => {
-      line(x, STOP_LINE_Z + 0.4, 48);
-      dashed(x, 51);
-    });
-    [-9, -12.5].forEach((x) => dashed(x, ZEBRA.z1 + 2));
-
-    // Stop line across the approach lanes
-    fillWorld(ctx, groundRect(APPROACH.x0, APPROACH.x1, STOP_LINE_Z, STOP_LINE_Z + 0.4, 0.01), '#f8fafc');
-
-    // Zebra crossing across both carriageways
-    for (let x = OPPOSITE.x0 + 0.3; x < APPROACH.x1 - 0.4; x += 1.1) {
-      fillWorld(ctx, groundRect(x, x + 0.55, ZEBRA.z0, ZEBRA.z1, 0.01), '#eef0f2');
-    }
-
-    // Straight-ahead arrows on the approach lanes
-    [-2.25, 1.25, 4.75].forEach((x) => {
-      const z = 27;
-      fillWorld(ctx, groundRect(x - 0.12, x + 0.12, z, z + 3.2, 0.01), '#e9ecef');
-      fillWorld(
-        ctx,
-        [
-          { x: x - 0.5, y: 0.01, z },
-          { x: x + 0.5, y: 0.01, z },
-          { x, y: 0.01, z: z - 1.3 },
-        ],
-        '#e9ecef',
-      );
-    });
-
-    // Raised items, far to near: buildings, median, street lights
-    const boxes: Array<{ z: number; draw: () => void }> = [];
-    this.buildings.forEach((b) =>
-      boxes.push({
-        z: b.z0,
-        draw: () => {
-          drawWorldBox(ctx, b.x0, b.x1, b.z0, b.z1, 0, b.h, b.color);
-          // Floor bands on the facade facing the road
-          const faceX = b.x0 > 0 ? b.x0 - 0.01 : b.x1 + 0.01;
-          for (let y = 3.5; y < b.h - 1; y += 3.5) {
-            fillWorld(
-              ctx,
-              [
-                { x: faceX, y, z: b.z0 + 0.6 },
-                { x: faceX, y, z: b.z1 - 0.6 },
-                { x: faceX, y: y + 1.2, z: b.z1 - 0.6 },
-                { x: faceX, y: y + 1.2, z: b.z0 + 0.6 },
-              ],
-              shade(b.color, 0.72),
-            );
-          }
-        },
-      }),
+    const start = L.junction ? L.junction.zebra.z1 + 0.4 : 7;
+    // Edge lines; where the carriageways meet without a median this gives a double centre line.
+    [L.approach.x0 + 0.1, L.approach.x1 - 0.1, L.opposite.x0 + 0.1, L.opposite.x1 - 0.1].forEach((x) =>
+      line(x, start, FAR_Z),
     );
-    boxes.push({ z: ZEBRA.z1 + 2, draw: () => drawWorldBox(ctx, MEDIAN.x0, MEDIAN.x1, ZEBRA.z1 + 2, FAR_Z, 0, 0.3, '#a9acb0') });
-    for (let z = 32; z < 300; z += 34) {
-      boxes.push({
-        z,
-        draw: () => {
-          drawWorldBox(ctx, 7.6, 7.8, z, z + 0.2, 0, 9, '#6b7280');
-          drawWorldBox(ctx, 5.6, 7.8, z, z + 0.2, 8.8, 9, '#6b7280');
-        },
+    L.dashed.forEach((x) => {
+      const onApproach = x > L.approach.x0 && x < L.approach.x1;
+      if (L.junction && onApproach) {
+        line(x, L.junction.stopLineZ + 0.4, 48);
+        dashed(x, 51);
+      } else {
+        dashed(x, start + 2);
+      }
+    });
+
+    const zebra = (z0: number, z1: number) => {
+      for (let x = L.opposite.x0 + 0.3; x < L.approach.x1 - 0.4; x += 1.1) {
+        fillWorld(ctx, groundRect(x, x + 0.55, z0, z1, 0.01), '#eef0f2');
+      }
+    };
+    if (L.junction) {
+      const { stopLineZ } = L.junction;
+      fillWorld(ctx, groundRect(L.approach.x0, L.approach.x1, stopLineZ, stopLineZ + 0.4, 0.01), '#f8fafc');
+      zebra(L.junction.zebra.z0, L.junction.zebra.z1);
+      // Straight-ahead arrows on the approach lanes
+      L.approachLanes.forEach(({ x }) => {
+        const z = 27;
+        fillWorld(ctx, groundRect(x - 0.12, x + 0.12, z, z + 3.2, 0.01), '#e9ecef');
+        fillWorld(ctx, [{ x: x - 0.5, y: 0.01, z }, { x: x + 0.5, y: 0.01, z }, { x, y: 0.01, z: z - 1.3 }], '#e9ecef');
       });
     }
-    boxes.sort((a, b) => b.z - a.z).forEach((b) => b.draw());
+    if (L.zebra) zebra(L.zebra.z0, L.zebra.z1);
+
+    // Raised scenery, already sorted far to near.
+    this.props.forEach((prop) => drawProp(ctx, prop));
   }
 
   /* ---------------- Drawing: vehicles and detections ---------------- */
@@ -757,7 +1056,7 @@ export class PerspectiveScene implements SimEngine {
       const proj = projectPolygon(d.q.map(([f, r, u]) => world(f, r, u)));
       if (!proj || proj.length !== 4) return;
       fillPoly(ctx, proj, d.color);
-      if (d.plate) this.drawPlateText(ctx, proj, veh.plate);
+      if (d.plate) drawQuadText(ctx, proj, [veh.plate], '#0f172a');
     });
 
     // Helmet
@@ -780,21 +1079,6 @@ export class PerspectiveScene implements SimEngine {
         grow([{ x: c.x - radius, y: c.y - radius }, { x: c.x + radius, y: c.y + radius }]);
       }
     }
-  }
-
-  /** Plate text drawn into the projected plate (an affine fit is close enough at this size). */
-  private drawPlateText(ctx: Ctx, q: Pt[], text: string) {
-    const [tl, tr, , bl] = q;
-    const width = Math.hypot(tr.x - tl.x, tr.y - tl.y);
-    if (width < 16) return;
-    ctx.save();
-    ctx.transform((tr.x - tl.x) / 100, (tr.y - tl.y) / 100, (bl.x - tl.x) / 24, (bl.y - tl.y) / 24, tl.x, tl.y);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = '700 19px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 50, 13, 96);
-    ctx.restore();
   }
 
   drawDynamic(ctx: Ctx, labelSize: number) {
