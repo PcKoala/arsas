@@ -174,7 +174,9 @@ export function Tabs<T extends string>({
   onChange: (id: T) => void;
 }) {
   return (
-    <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-6">
+    <div className="border-b border-slate-200 bg-white">
+      {/* overflow-y-hidden stops the browser adding a vertical scrollbar next to the tabs */}
+      <div role="tablist" className="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden px-6">
       {tabs.map((tab) => {
         const isActive = tab.id === active;
         return (
@@ -184,7 +186,7 @@ export function Tabs<T extends string>({
             type="button"
             aria-selected={isActive}
             onClick={() => onChange(tab.id)}
-            className={`-mb-px shrink-0 border-b-2 px-3 py-3 text-sm font-medium transition ${
+            className={`shrink-0 border-b-2 px-3 py-3 text-sm font-medium transition ${
               isActive
                 ? 'border-navy-700 text-navy-700'
                 : 'border-transparent text-slate-600 hover:border-slate-300 hover:text-slate-900'
@@ -199,6 +201,7 @@ export function Tabs<T extends string>({
           </button>
         );
       })}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Eye, Search } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Eye, RotateCcw, Search } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { EventSeverity } from '../../types/arsas';
+import { EventSeverity, TrafficEvent } from '../../types/arsas';
 import { formatDateTime, getColorHex, getSeverityStyles } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import {
@@ -42,6 +42,13 @@ const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; placeh
 
 const SEVERITY_ORDER: EventSeverity[] = ['critical', 'high', 'medium', 'low'];
 
+/** One-click case filters, in this order. Only types present in the data are shown. */
+const CASE_TYPES = ['Speeding', 'Red Light', 'Wrong Way', 'Watchlist Match'] as const;
+type CaseFilter = 'all' | (typeof CASE_TYPES)[number];
+
+/** Value of a datetime-local input ("2026-12-10T08:30") as a timestamp, or null when empty. */
+const inputTime = (value: string) => (value ? new Date(value).getTime() : null);
+
 const EventLogTab: React.FC = () => {
   const {
     filteredEvents,
@@ -53,41 +60,202 @@ const EventLogTab: React.FC = () => {
   } = useArsas();
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [caseFilter, setCaseFilter] = useState<CaseFilter>('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [cameraId, setCameraId] = useState('');
+  const [severities, setSeverities] = useState<EventSeverity[]>([]);
 
-  const visible = useMemo(() => {
+  const typeById = useMemo(() => new Map(eventTypes.map((t) => [t.id, t])), [eventTypes]);
+
+  /** Case types that appear anywhere in the event data. */
+  const availableCases = useMemo(() => {
+    const present = new Set(filteredEvents.map((ev) => typeById.get(ev.eventTypeId)?.typeName));
+    return CASE_TYPES.filter((name) => present.has(name));
+  }, [filteredEvents, typeById]);
+
+  // A case the global filters have since hidden falls back to All.
+  const activeCase: CaseFilter = caseFilter === 'all' || availableCases.includes(caseFilter) ? caseFilter : 'all';
+
+  const cameraOptions = useMemo(() => {
+    const ids = new Set(filteredEvents.map((ev) => ev.cameraId));
+    return cameras.filter((c) => ids.has(c.id)).sort((a, b) => a.id.localeCompare(b.id));
+  }, [filteredEvents, cameras]);
+
+  const activeCamera = cameraOptions.some((c) => c.id === cameraId) ? cameraId : '';
+
+  const fromMs = inputTime(from);
+  const toMs = inputTime(to);
+  const rangeInvalid = fromMs !== null && toMs !== null && fromMs > toMs;
+
+  /** Each filter as a test, so counts can be worked out with all the others applied. */
+  const tests = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return filteredEvents;
-    return filteredEvents.filter((ev) => {
-      const cam = cameras.find((c) => c.id === ev.cameraId);
-      const et = eventTypes.find((t) => t.id === ev.eventTypeId);
-      const det = vehicleDetections.find((d) => d.id === ev.detectionId);
-      return (
-        ev.description.toLowerCase().includes(q) ||
-        (cam?.cameraName.toLowerCase().includes(q) ?? false) ||
-        (et?.typeName.toLowerCase().includes(q) ?? false) ||
-        (det?.licensePlate.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [filteredEvents, query, cameras, eventTypes, vehicleDetections]);
+    return {
+      search: (ev: TrafficEvent) => {
+        if (!q) return true;
+        const cam = cameras.find((c) => c.id === ev.cameraId);
+        const det = vehicleDetections.find((d) => d.id === ev.detectionId);
+        return (
+          ev.description.toLowerCase().includes(q) ||
+          (cam?.cameraName.toLowerCase().includes(q) ?? false) ||
+          (typeById.get(ev.eventTypeId)?.typeName.toLowerCase().includes(q) ?? false) ||
+          (det?.licensePlate.toLowerCase().includes(q) ?? false)
+        );
+      },
+      time: (ev: TrafficEvent) => {
+        const t = new Date(ev.eventTime).getTime();
+        // To the end of the chosen minute, so "to 09:00" includes 09:00:45.
+        return (fromMs === null || t >= fromMs) && (toMs === null || t < toMs + 60_000);
+      },
+      camera: (ev: TrafficEvent) => !activeCamera || ev.cameraId === activeCamera,
+      severity: (ev: TrafficEvent) =>
+        severities.length === 0 || severities.includes(typeById.get(ev.eventTypeId)?.severity ?? 'low'),
+      case: (ev: TrafficEvent) => activeCase === 'all' || typeById.get(ev.eventTypeId)?.typeName === activeCase,
+    };
+  }, [query, cameras, vehicleDetections, typeById, fromMs, toMs, activeCamera, severities, activeCase]);
 
-  const counts = useMemo(() => {
+  const applyAllBut = useCallback(
+    (skip: keyof typeof tests | null) =>
+      filteredEvents.filter((ev) =>
+        (Object.keys(tests) as Array<keyof typeof tests>).every((k) => k === skip || tests[k](ev)),
+      ),
+    [filteredEvents, tests],
+  );
+
+  const visible = useMemo(() => applyAllBut(null), [applyAllBut]);
+
+  // Case counts use every filter except the case filter itself; same for priority counts.
+  const caseCounts = useMemo(() => {
+    const base = applyAllBut('case');
+    const counts = new Map<CaseFilter, number>([['all', base.length]]);
+    CASE_TYPES.forEach((name) =>
+      counts.set(name, base.filter((ev) => typeById.get(ev.eventTypeId)?.typeName === name).length),
+    );
+    return counts;
+  }, [applyAllBut, typeById]);
+
+  const severityCounts = useMemo(() => {
     const c: Record<EventSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
-    visible.forEach((ev) => {
-      c[eventTypes.find((t) => t.id === ev.eventTypeId)?.severity ?? 'low'] += 1;
-    });
+    applyAllBut('severity').forEach((ev) => (c[typeById.get(ev.eventTypeId)?.severity ?? 'low'] += 1));
     return c;
-  }, [visible, eventTypes]);
+  }, [applyAllBut, typeById]);
+
+  const anyActive =
+    query !== '' || activeCase !== 'all' || from !== '' || to !== '' || activeCamera !== '' || severities.length > 0;
+  const resetFilters = () => {
+    setQuery('');
+    setCaseFilter('all');
+    setFrom('');
+    setTo('');
+    setCameraId('');
+    setSeverities([]);
+  };
+  const toggleSeverity = (sev: EventSeverity) =>
+    setSeverities((prev) => (prev.includes(sev) ? prev.filter((x) => x !== sev) : [...prev, sev]));
 
   return (
     <div className="space-y-4 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Case filters */}
+      <div role="group" aria-label="Case type" className="flex flex-wrap gap-2">
+        {(['all', ...availableCases] as CaseFilter[]).map((c) => {
+          const active = activeCase === c;
+          return (
+            <button
+              key={c}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setCaseFilter(c)}
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-600 ${
+                active
+                  ? 'border-navy-700 bg-navy-700 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
+              }`}
+            >
+              {c === 'all' ? 'All' : c}
+              <span
+                className={`rounded-full px-1.5 text-xs tabular-nums ${
+                  active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {caseCounts.get(c) ?? 0}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Search, time range, camera */}
+      <div className="flex flex-wrap items-end gap-3">
         <SearchBox value={query} onChange={setQuery} placeholder="Search events, plates, cameras" />
-        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
-          {SEVERITY_ORDER.map((sev) => (
-            <Badge key={sev} className={getSeverityStyles(sev).badgeClass}>
-              {getSeverityStyles(sev).label}: {counts[sev]}
-            </Badge>
-          ))}
+        <label className="text-sm text-slate-700">
+          <span className="mb-1 block font-medium">From</span>
+          <input
+            type="datetime-local"
+            value={from}
+            max={to || undefined}
+            onChange={(e) => setFrom(e.target.value)}
+            className={`${inputClass} w-auto`}
+          />
+        </label>
+        <label className="text-sm text-slate-700">
+          <span className="mb-1 block font-medium">To</span>
+          <input
+            type="datetime-local"
+            value={to}
+            min={from || undefined}
+            onChange={(e) => setTo(e.target.value)}
+            className={`${inputClass} w-auto`}
+          />
+        </label>
+        <label className="text-sm text-slate-700">
+          <span className="mb-1 block font-medium">Camera</span>
+          <select value={activeCamera} onChange={(e) => setCameraId(e.target.value)} className={`${inputClass} w-auto`}>
+            <option value="">All cameras</option>
+            {cameraOptions.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.cameraName}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {rangeInvalid && (
+        <p className="text-sm text-red-700" role="alert">
+          The start of the time range is after the end.
+        </p>
+      )}
+
+      {/* Priority filters */}
+      <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+        <span className="font-medium text-slate-700">Priority:</span>
+        {SEVERITY_ORDER.map((sev) => {
+          const st = getSeverityStyles(sev);
+          const active = severities.includes(sev);
+          return (
+            <button
+              key={sev}
+              type="button"
+              aria-pressed={active}
+              onClick={() => toggleSeverity(sev)}
+              title={active ? `Stop filtering by ${st.label}` : `Show only ${st.label}`}
+              className={`rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-600 ${
+                severities.length > 0 && !active ? 'opacity-50 hover:opacity-80' : ''
+              }`}
+            >
+              <Badge className={`${st.badgeClass} cursor-pointer ${active ? 'ring-2 ring-navy-600 ring-offset-1' : ''}`}>
+                {st.label}: {severityCounts[sev]}
+              </Badge>
+            </button>
+          );
+        })}
+        <div className="ml-auto flex items-center gap-3">
+          <span className="tabular-nums" aria-live="polite">
+            {visible.length} of {filteredEvents.length} events
+          </span>
+          <Button size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={resetFilters} disabled={!anyActive}>
+            Reset filters
+          </Button>
         </div>
       </div>
 
@@ -109,6 +277,7 @@ const EventLogTab: React.FC = () => {
                 <EmptyState
                   title="No events found"
                   description="Try a different search or change the filters."
+                  action={anyActive ? <Button size="sm" onClick={resetFilters}>Reset filters</Button> : undefined}
                 />
               </td>
             </tr>
