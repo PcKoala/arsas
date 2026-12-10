@@ -1,13 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
+import { JAKARTA_AREAS } from '../../types/arsas';
 import { getSeverityStyles, getStatusStyles } from '../../utils/formatters';
 import { Button, SlideOver, inputClass } from '../ui';
 
 /** Number of filter groups that are narrowed down from "everything". */
 function useActiveFilterCount() {
-  const { cameras, eventTypes, selectedCameraIds, selectedEventTypeIds } = useArsas();
+  const { cameras, eventTypes, selectedAreas, selectedCameraIds, selectedEventTypeIds } = useArsas();
   return (
+    (selectedAreas.length < JAKARTA_AREAS.length ? 1 : 0) +
     (selectedCameraIds.length < cameras.length ? 1 : 0) +
     (selectedEventTypeIds.length < eventTypes.length ? 1 : 0)
   );
@@ -31,7 +33,7 @@ export const FiltersButton: React.FC = () => {
 const CheckList: React.FC<{
   title: string;
   searchPlaceholder: string;
-  items: Array<{ id: string; label: string; dotClass: string; hint: string }>;
+  items: Array<{ id: string; label: string; dotClass?: string; hint: string }>;
   selected: string[];
   onToggle: (id: string) => void;
   onAll: () => void;
@@ -81,7 +83,9 @@ const CheckList: React.FC<{
                 onChange={() => onToggle(item.id)}
                 className="h-4 w-4 shrink-0 accent-navy-700"
               />
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.dotClass}`} aria-hidden />
+              {item.dotClass && (
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.dotClass}`} aria-hidden />
+              )}
               <span className="min-w-0 flex-1 truncate text-slate-800">{item.label}</span>
               <span className="shrink-0 text-xs text-slate-500">{item.hint}</span>
             </label>
@@ -99,6 +103,11 @@ export const FiltersPanel: React.FC = () => {
     setFiltersOpen,
     cameras,
     eventTypes,
+    selectedAreas,
+    toggleAreaFilter,
+    selectAllAreas,
+    clearAllAreas,
+    getCameraArea,
     selectedCameraIds,
     selectedEventTypeIds,
     toggleCameraFilter,
@@ -137,11 +146,24 @@ export const FiltersPanel: React.FC = () => {
     >
       <div className="divide-y divide-slate-200">
         <CheckList
+          title="Areas"
+          searchPlaceholder="Search areas"
+          items={JAKARTA_AREAS.map((area) => ({
+            id: area,
+            label: area,
+            hint: `${cameras.filter((c) => getCameraArea(c.id) === area).length} cameras`,
+          }))}
+          selected={selectedAreas}
+          onToggle={(id) => toggleAreaFilter(id as (typeof JAKARTA_AREAS)[number])}
+          onAll={selectAllAreas}
+          onNone={clearAllAreas}
+        />
+        <CheckList
           title="Cameras"
           searchPlaceholder="Search cameras"
           items={cameras.map((c) => {
             const s = getStatusStyles(c.status);
-            return { id: c.id, label: c.cameraName, dotClass: s.dotClass, hint: s.label };
+            return { id: c.id, label: c.cameraName, dotClass: s.dotClass, hint: getCameraArea(c.id) ?? s.label };
           })}
           selected={selectedCameraIds}
           onToggle={toggleCameraFilter}

@@ -30,6 +30,8 @@ import {
   CameraStatus,
   EventType,
   EventsTab,
+  JAKARTA_AREAS,
+  JakartaArea,
   MaintenanceStatus,
   NavView,
   OPERATOR_SETTINGS_TABS,
@@ -114,6 +116,12 @@ interface ArsasContextValue {
   updateMaintenanceStatus: (id: string, status: MaintenanceStatus) => void;
 
   // Filters
+  selectedAreas: JakartaArea[];
+  toggleAreaFilter: (area: JakartaArea) => void;
+  selectAllAreas: () => void;
+  clearAllAreas: () => void;
+  /** Area of a camera, from its location. */
+  getCameraArea: (cameraId: string) => JakartaArea | undefined;
   selectedCameraIds: string[];
   selectedEventTypeIds: string[];
   toggleCameraFilter: (id: string) => void;
@@ -200,6 +208,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [cameraMaintenance, setCameraMaintenance] =
     useState<CameraMaintenance[]>(initialCameraMaintenance);
 
+  const [selectedAreas, setSelectedAreas] = useState<JakartaArea[]>([...JAKARTA_AREAS]);
   const [selectedCameraIds, setSelectedCameraIds] = useState<string[]>(() =>
     initialCameras.map((c) => c.id),
   );
@@ -345,15 +354,36 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Derived filtered collections
   const isEventTypeFilterActive = selectedEventTypeIds.length < eventTypes.length;
 
+  const cameraAreaById = useMemo(() => {
+    const areaByLocation = new Map(cameraLocations.map((l) => [l.id, l.area]));
+    return new Map(cameras.map((c) => [c.id, areaByLocation.get(c.locationId)]));
+  }, [cameras, cameraLocations]);
+
+  const getCameraArea = useCallback(
+    (cameraId: string) => cameraAreaById.get(cameraId),
+    [cameraAreaById],
+  );
+
+  /** Cameras allowed by both the camera checklist and the area filter. */
+  const allowedCameraIds = useMemo(() => {
+    const ids = new Set<string>();
+    selectedCameraIds.forEach((id) => {
+      const area = cameraAreaById.get(id);
+      // Cameras whose location has no area are only hidden when an area filter is active.
+      if (area ? selectedAreas.includes(area) : selectedAreas.length === JAKARTA_AREAS.length) {
+        ids.add(id);
+      }
+    });
+    return ids;
+  }, [selectedCameraIds, selectedAreas, cameraAreaById]);
+
   const filteredEvents = useMemo(() => {
     return trafficEvents
       .filter(
-        (ev) =>
-          selectedCameraIds.includes(ev.cameraId) &&
-          selectedEventTypeIds.includes(ev.eventTypeId),
+        (ev) => allowedCameraIds.has(ev.cameraId) && selectedEventTypeIds.includes(ev.eventTypeId),
       )
       .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
-  }, [trafficEvents, selectedCameraIds, selectedEventTypeIds]);
+  }, [trafficEvents, allowedCameraIds, selectedEventTypeIds]);
 
   const filteredDetections = useMemo(() => {
     const allowedDetectionIds = new Set(
@@ -361,25 +391,25 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
     return vehicleDetections
       .filter((det) => {
-        if (!selectedCameraIds.includes(det.cameraId)) return false;
+        if (!allowedCameraIds.has(det.cameraId)) return false;
         if (isEventTypeFilterActive) {
           return allowedDetectionIds.has(det.id);
         }
         return true;
       })
       .sort((a, b) => new Date(b.detectionTime).getTime() - new Date(a.detectionTime).getTime());
-  }, [vehicleDetections, selectedCameraIds, isEventTypeFilterActive, filteredEvents]);
+  }, [vehicleDetections, allowedCameraIds, isEventTypeFilterActive, filteredEvents]);
 
   const filteredCameras = useMemo(() => {
     const activeEventCamIds = new Set(filteredEvents.map((e) => e.cameraId));
     return cameras.filter((cam) => {
-      if (!selectedCameraIds.includes(cam.id)) return false;
+      if (!allowedCameraIds.has(cam.id)) return false;
       if (isEventTypeFilterActive) {
         return activeEventCamIds.has(cam.id);
       }
       return true;
     });
-  }, [cameras, selectedCameraIds, isEventTypeFilterActive, filteredEvents]);
+  }, [cameras, allowedCameraIds, isEventTypeFilterActive, filteredEvents]);
 
   const focusedCamera = useMemo(
     () => cameras.find((c) => c.id === focusedCameraId) ?? cameras[0],
@@ -387,6 +417,14 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   // Filter actions
+  const toggleAreaFilter = useCallback((area: JakartaArea) => {
+    setSelectedAreas((prev) =>
+      prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area],
+    );
+  }, []);
+  const selectAllAreas = useCallback(() => setSelectedAreas([...JAKARTA_AREAS]), []);
+  const clearAllAreas = useCallback(() => setSelectedAreas([]), []);
+
   const toggleCameraFilter = useCallback((id: string) => {
     setSelectedCameraIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
@@ -416,6 +454,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, []);
 
   const resetAllFilters = useCallback(() => {
+    setSelectedAreas([...JAKARTA_AREAS]);
     setSelectedCameraIds(cameras.map((c) => c.id));
     setSelectedEventTypeIds(eventTypes.map((et) => et.id));
   }, [cameras, eventTypes]);
@@ -936,6 +975,11 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updateCameraStatus,
     addMaintenanceRecord,
     updateMaintenanceStatus,
+    selectedAreas,
+    toggleAreaFilter,
+    selectAllAreas,
+    clearAllAreas,
+    getCameraArea,
     selectedCameraIds,
     selectedEventTypeIds,
     toggleCameraFilter,

@@ -225,6 +225,7 @@ const MapPage: React.FC = () => {
                         <StatusBadge status={cam.status} />
                       </div>
                       <div className="mt-0.5 truncate text-sm text-slate-600">{loc?.locationName}</div>
+                      <div className="truncate text-sm text-slate-500">{loc?.area}</div>
                     </button>
                   </li>
                 );

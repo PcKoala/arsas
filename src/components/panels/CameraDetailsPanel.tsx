@@ -97,6 +97,18 @@ export const CameraDetailsPanel: React.FC = () => {
             <dt className="text-slate-500">Camera ID</dt>
             <dd className="mt-1 text-slate-900">{focusedCamera.id}</dd>
           </div>
+          {location && (
+            <>
+              <div>
+                <dt className="text-slate-500">Area</dt>
+                <dd className="mt-1 text-slate-900">{location.area}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Type of location</dt>
+                <dd className="mt-1 text-slate-900">{location.locationType}</dd>
+              </div>
+            </>
+          )}
           <div>
             <dt className="text-slate-500">Installed</dt>
             <dd className="mt-1 text-slate-900">{formatDate(focusedCamera.installationDate)}</dd>

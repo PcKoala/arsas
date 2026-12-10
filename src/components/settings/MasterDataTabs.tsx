@@ -1,6 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { useArsas } from '../../context/ArsasContext';
-import { CameraStatus, EventSeverity } from '../../types/arsas';
+import {
+  CameraStatus,
+  EventSeverity,
+  JAKARTA_AREAS,
+  JakartaArea,
+  LOCATION_TYPES,
+  LocationType,
+} from '../../types/arsas';
 import { formatDate } from '../../utils/formatters';
 import {
   Field,
@@ -39,6 +46,8 @@ export const LocationsTab: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
+  const [area, setArea] = useState<JakartaArea>('Central Jakarta');
+  const [locationType, setLocationType] = useState<LocationType>('Main road');
   const [lat, setLat] = useState(DEFAULT_LAT);
   const [lng, setLng] = useState(DEFAULT_LNG);
 
@@ -46,6 +55,8 @@ export const LocationsTab: React.FC = () => {
     setEditingId(null);
     setName('');
     setDesc('');
+    setArea('Central Jakarta');
+    setLocationType('Main road');
     setLat(DEFAULT_LAT);
     setLng(DEFAULT_LNG);
   };
@@ -56,6 +67,8 @@ export const LocationsTab: React.FC = () => {
     const payload = {
       locationName: name.trim(),
       description: desc.trim() || 'Monitored road',
+      area,
+      locationType,
       latitude: Number(lat) || Number(DEFAULT_LAT),
       longitude: Number(lng) || Number(DEFAULT_LNG),
     };
@@ -82,6 +95,33 @@ export const LocationsTab: React.FC = () => {
         <Field label="Description" className="xl:col-span-2">
           {(id) => <input id={id} value={desc} onChange={(e) => setDesc(e.target.value)} className={inputClass} />}
         </Field>
+        <Field label="Area">
+          {(id) => (
+            <select id={id} value={area} onChange={(e) => setArea(e.target.value as JakartaArea)} className={inputClass}>
+              {JAKARTA_AREAS.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Field label="Type of location">
+          {(id) => (
+            <select
+              id={id}
+              value={locationType}
+              onChange={(e) => setLocationType(e.target.value as LocationType)}
+              className={inputClass}
+            >
+              {LOCATION_TYPES.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
         <Field label="Latitude" hint="Jakarta is around -6.2">
           {(id) => (
             <input id={id} type="number" step="0.0001" value={lat} onChange={(e) => setLat(e.target.value)} className={inputClass} />
@@ -95,13 +135,17 @@ export const LocationsTab: React.FC = () => {
       </FormCard>
 
       <TableWrap>
-        <TableHead columns={['ID', 'Location', 'Description', 'Coordinates', 'Actions']} />
+        <TableHead columns={['ID', 'Location', 'Area', 'Type', 'Coordinates', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {cameraLocations.map((loc) => (
             <tr key={loc.id}>
               <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{loc.id}</td>
-              <td className={`${tdClass} font-medium text-slate-900`}>{loc.locationName}</td>
-              <td className={tdClass}>{loc.description}</td>
+              <td className={tdClass}>
+                <div className="font-medium text-slate-900">{loc.locationName}</div>
+                <div className="text-slate-600">{loc.description}</div>
+              </td>
+              <td className={`${tdClass} whitespace-nowrap`}>{loc.area}</td>
+              <td className={`${tdClass} whitespace-nowrap`}>{loc.locationType}</td>
               <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
                 {loc.latitude.toFixed(4)}, {loc.longitude.toFixed(4)}
               </td>
@@ -112,6 +156,8 @@ export const LocationsTab: React.FC = () => {
                     setEditingId(loc.id);
                     setName(loc.locationName);
                     setDesc(loc.description);
+                    setArea(loc.area);
+                    setLocationType(loc.locationType);
                     setLat(String(loc.latitude));
                     setLng(String(loc.longitude));
                     scrollToForm(formRef);
@@ -185,10 +231,16 @@ export const CamerasTab: React.FC = () => {
         <Field label="Location">
           {(id) => (
             <select id={id} value={locId} onChange={(e) => setLocId(e.target.value)} className={inputClass}>
-              {cameraLocations.map((loc) => (
-                <option key={loc.id} value={loc.id}>
-                  {loc.locationName}
-                </option>
+              {JAKARTA_AREAS.map((a) => (
+                <optgroup key={a} label={a}>
+                  {cameraLocations
+                    .filter((loc) => loc.area === a)
+                    .map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.locationName}
+                      </option>
+                    ))}
+                </optgroup>
               ))}
             </select>
           )}
@@ -223,7 +275,10 @@ export const CamerasTab: React.FC = () => {
               <tr key={cam.id}>
                 <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{cam.id}</td>
                 <td className={`${tdClass} font-medium text-slate-900`}>{cam.cameraName}</td>
-                <td className={tdClass}>{loc?.locationName ?? cam.locationId}</td>
+                <td className={tdClass}>
+                  <div>{loc?.locationName ?? cam.locationId}</div>
+                  <div className="text-slate-500">{loc?.area}</div>
+                </td>
                 <td className={`${tdClass} whitespace-nowrap`}>{cam.speedLimitKmh} km/h</td>
                 <td className={tdClass}>
                   <StatusBadge status={cam.status} />

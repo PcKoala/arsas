@@ -28,10 +28,25 @@ export type SettingsTab =
 /** Settings tabs an Operator may open. Admins may open every tab. */
 export const OPERATOR_SETTINGS_TABS: SettingsTab[] = ['simulation', 'maintenance'];
 
+/** The five administrative cities (areas) of Jakarta. */
+export const JAKARTA_AREAS = [
+  'Central Jakarta',
+  'North Jakarta',
+  'West Jakarta',
+  'South Jakarta',
+  'East Jakarta',
+] as const;
+export type JakartaArea = (typeof JAKARTA_AREAS)[number];
+
+export const LOCATION_TYPES = ['Main road', 'Toll gate', 'Toll road', 'Port', 'School zone'] as const;
+export type LocationType = (typeof LOCATION_TYPES)[number];
+
 export interface CameraLocation {
   id: string;
   locationName: string;
   description: string;
+  area: JakartaArea;
+  locationType: LocationType;
   latitude: number;
   longitude: number;
 }
@@ -43,6 +58,11 @@ export interface Camera {
   status: CameraStatus;
   speedLimitKmh: number;
   installationDate: string;
+  /**
+   * Optional video stream (HLS .m3u8 or a direct video file URL) set by an Admin.
+   * Empty means the camera shows local sample footage.
+   */
+  streamUrl?: string;
 }
 
 export interface VehicleType {
