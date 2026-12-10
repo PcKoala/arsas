@@ -48,6 +48,20 @@ export function isSameDay(a: string | number, b: string | number): boolean {
   );
 }
 
+/** Nearest item to the playback time, by a timestamp accessor. */
+export function nearestTo<T>(items: T[], timeMs: number, getTime: (item: T) => string): T | undefined {
+  let best: T | undefined;
+  let bestDelta = Infinity;
+  for (const item of items) {
+    const delta = Math.abs(new Date(getTime(item)).getTime() - timeMs);
+    if (delta < bestDelta) {
+      best = item;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
 export interface StatusStyle {
   label: string;
   dotClass: string;
