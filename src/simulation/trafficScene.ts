@@ -43,7 +43,7 @@ export function sceneKindFor(locationType?: LocationType): SceneKind {
 /* Random numbers (seeded per camera so every camera looks different)  */
 /* ------------------------------------------------------------------ */
 
-function hashString(str: string): number {
+export function hashString(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i += 1) {
     h ^= str.charCodeAt(i);
@@ -52,7 +52,7 @@ function hashString(str: string): number {
   return h >>> 0;
 }
 
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -62,11 +62,11 @@ function mulberry32(seed: number) {
   };
 }
 
-type Rand = () => number;
-const between = (r: Rand, min: number, max: number) => min + r() * (max - min);
-const pick = <T,>(r: Rand, items: readonly T[]) => items[Math.floor(r() * items.length)];
+export type Rand = () => number;
+export const between = (r: Rand, min: number, max: number) => min + r() * (max - min);
+export const pick = <T,>(r: Rand, items: readonly T[]) => items[Math.floor(r() * items.length)];
 
-function pickWeighted<T>(r: Rand, items: ReadonlyArray<readonly [T, number]>): T {
+export function pickWeighted<T>(r: Rand, items: ReadonlyArray<readonly [T, number]>): T {
   const total = items.reduce((sum, [, w]) => sum + w, 0);
   let x = r() * total;
   for (const [item, w] of items) {
@@ -80,10 +80,10 @@ function pickWeighted<T>(r: Rand, items: ReadonlyArray<readonly [T, number]>): T
 /* Vehicles                                                            */
 /* ------------------------------------------------------------------ */
 
-type VehicleKind = 'car' | 'suv' | 'motorbike' | 'truck' | 'container' | 'bus';
+export type VehicleKind = 'car' | 'suv' | 'motorbike' | 'truck' | 'container' | 'bus';
 
 /** Length and width in metres, and desired-speed range as a share of the speed limit. */
-const VEHICLE_SPECS: Record<VehicleKind, { len: number; wid: number; speed: [number, number] }> = {
+export const VEHICLE_SPECS: Record<VehicleKind, { len: number; wid: number; speed: [number, number] }> = {
   car: { len: 4.4, wid: 1.8, speed: [0.65, 1.15] },
   suv: { len: 4.8, wid: 1.95, speed: [0.65, 1.12] },
   motorbike: { len: 2.0, wid: 0.8, speed: [0.6, 1.15] },
@@ -93,14 +93,14 @@ const VEHICLE_SPECS: Record<VehicleKind, { len: number; wid: number; speed: [num
 };
 
 // Neutral body colours only, so red stays reserved for "over the limit".
-const CAR_COLORS = ['#f8fafc', '#e5e7eb', '#cbd5e1', '#94a3b8', '#64748b', '#334155', '#1f2937', '#111827', '#1e3a8a', '#78716c'];
-const CAB_COLORS = ['#f8fafc', '#e2e8f0', '#1e40af', '#64748b', '#334155'];
-const CONTAINER_COLORS = ['#1e40af', '#475569', '#78350f', '#e5e7eb', '#0e7490', '#334155'];
-const HELMET_COLORS = ['#f8fafc', '#111827', '#1e40af', '#94a3b8'];
+export const CAR_COLORS = ['#f8fafc', '#e5e7eb', '#cbd5e1', '#94a3b8', '#64748b', '#334155', '#1f2937', '#111827', '#1e3a8a', '#78716c'];
+export const CAB_COLORS = ['#f8fafc', '#e2e8f0', '#1e40af', '#64748b', '#334155'];
+export const CONTAINER_COLORS = ['#1e40af', '#475569', '#78350f', '#e5e7eb', '#0e7490', '#334155'];
+export const HELMET_COLORS = ['#f8fafc', '#111827', '#1e40af', '#94a3b8'];
 const PLATE_PREFIXES = ['B', 'B', 'B', 'B', 'D', 'F', 'A', 'L', 'T', 'E'];
 const LETTERS = 'ABCDEFGHJKLMNPRSTUVWXYZ';
 
-function demoPlate(r: Rand): string {
+export function demoPlate(r: Rand): string {
   const n = 1 + Math.floor(r() * 9999);
   const suffixLength = 1 + Math.floor(r() * 3);
   let suffix = '';

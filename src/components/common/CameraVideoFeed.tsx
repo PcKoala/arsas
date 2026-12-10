@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type Hls from 'hls.js';
 import { Camera, CameraLocation } from '../../types/arsas';
-import { formatTimeHms } from '../../utils/formatters';
+import { formatDateTime, formatTimeHms } from '../../utils/formatters';
+import type { SignalState } from '../../simulation/engine';
 import { isAllowedStreamUrl, isHlsUrl } from '../../utils/video';
 import { TrafficSimulation } from './TrafficSimulation';
 
@@ -13,6 +14,12 @@ interface CameraVideoFeedProps {
   currentTimeMs: number;
   size: FeedSize;
 }
+
+/**
+ * Cameras shown with the pole-mounted (ETLE-style) perspective view.
+ * Preview: one camera for approval before it is applied to all cameras.
+ */
+const PERSPECTIVE_CAMERA_IDS = new Set(['CAM-03']);
 
 /** A live stream that has not produced a picture after this long counts as unavailable. */
 const STREAM_TIMEOUT_MS = 15_000;
@@ -43,6 +50,8 @@ export const CameraVideoFeed: React.FC<CameraVideoFeedProps> = ({ camera, locati
         allowRetry={isLarge}
       />
     );
+  } else if (PERSPECTIVE_CAMERA_IDS.has(camera.id)) {
+    content = <PerspectiveFeed camera={camera} location={location} currentTimeMs={currentTimeMs} size={size} />;
   } else {
     content = (
       <>
@@ -83,6 +92,88 @@ export const CameraVideoFeed: React.FC<CameraVideoFeedProps> = ({ camera, locati
     >
       {content}
     </div>
+  );
+};
+
+const SIGNAL_STYLE: Record<SignalState, { label: string; color: string }> = {
+  green: { label: 'Green', color: '#22c55e' },
+  amber: { label: 'Amber', color: '#f59e0b' },
+  red: { label: 'Red', color: '#ef4444' },
+};
+
+/**
+ * Pole-mounted camera view with an ETLE-style overlay: camera ID, location, date and time,
+ * traffic light, speed limit and the "Simulation" label. The clock and light are updated
+ * straight from the animation, without re-rendering React.
+ */
+const PerspectiveFeed: React.FC<{
+  camera: Camera;
+  location?: CameraLocation;
+  currentTimeMs: number;
+  size: FeedSize;
+}> = ({ camera, location, currentTimeMs, size }) => {
+  const timeRef = useRef<HTMLSpanElement | null>(null);
+  const dotRef = useRef<HTMLSpanElement | null>(null);
+  const signalTextRef = useRef<HTMLSpanElement | null>(null);
+  // The clock starts at the app's playback time and runs with the animation.
+  const clock = useRef<{ base: number; startT: number | null; lastT: number | null }>({
+    base: currentTimeMs,
+    startT: null,
+    lastT: null,
+  });
+  useEffect(() => {
+    clock.current.base = currentTimeMs;
+    clock.current.startT = clock.current.lastT;
+  }, [currentTimeMs]);
+
+  const onFrame = useCallback((t: number, signal?: SignalState) => {
+    const c = clock.current;
+    if (c.startT === null) c.startT = t;
+    c.lastT = t;
+    const text = formatDateTime(c.base + (t - c.startT) * 1000);
+    if (timeRef.current && timeRef.current.textContent !== text) timeRef.current.textContent = text;
+    if (signal && dotRef.current && dotRef.current.dataset.state !== signal) {
+      dotRef.current.dataset.state = signal;
+      dotRef.current.style.backgroundColor = SIGNAL_STYLE[signal].color;
+      if (signalTextRef.current) signalTextRef.current.textContent = SIGNAL_STYLE[signal].label;
+    }
+  }, []);
+
+  const small = size === 'card';
+  const chip = `rounded bg-slate-950/65 px-2 py-0.5 text-white ${small ? 'text-[11px]' : 'text-xs'}`;
+
+  return (
+    <>
+      <TrafficSimulation
+        cameraId={camera.id}
+        speedLimitKmh={camera.speedLimitKmh}
+        locationType={location?.locationType}
+        size={size}
+        view="perspective"
+        onFrame={onFrame}
+        label={`${camera.cameraName}: traffic simulation, view from a camera on a traffic-light pole`}
+      />
+      <div className="pointer-events-none absolute top-2 right-2 left-2 flex items-start justify-between gap-2">
+        <div className={`${chip} min-w-0 max-w-[60%] leading-snug`}>
+          <div className="font-semibold">{camera.id}</div>
+          {location && <div className="truncate">{location.locationName}</div>}
+        </div>
+        <span ref={timeRef} className={`${chip} shrink-0 tabular-nums`}>
+          {formatDateTime(currentTimeMs)}
+        </span>
+      </div>
+      <div className="pointer-events-none absolute right-2 bottom-2 left-2 flex items-end justify-between gap-2">
+        <span className={`${chip} inline-flex items-center gap-1.5`}>
+          <span ref={dotRef} className="h-2 w-2 rounded-full bg-slate-400" aria-hidden />
+          <span>
+            Signal <span ref={signalTextRef}>–</span>
+          </span>
+          <span className="text-slate-300">·</span>
+          <span>Limit {camera.speedLimitKmh} km/h</span>
+        </span>
+        <span className={`${chip} font-medium`}>Simulation</span>
+      </div>
+    </>
   );
 };
 

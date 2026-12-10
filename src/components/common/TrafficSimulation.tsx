@@ -1,15 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { LocationType } from '../../types/arsas';
-import {
-  SCENE_H,
-  SCENE_W,
-  advanceScene,
-  createScene,
-  drawBackground,
-  drawDynamic,
-  sceneKindFor,
-  stepScene,
-} from '../../simulation/trafficScene';
+import { SCENE_H, SCENE_W } from '../../simulation/trafficScene';
+import { SignalState, SimView, createEngine } from '../../simulation/engine';
 
 interface TrafficSimulationProps {
   /** Seeds the scene so each camera has its own traffic. */
@@ -20,6 +12,10 @@ interface TrafficSimulationProps {
   size: 'card' | 'focus' | 'fullscreen';
   /** Accessible description of the picture. */
   label: string;
+  /** 'top' (overhead) or 'perspective' (pole-mounted camera). */
+  view?: SimView;
+  /** Called after each drawn frame with the simulated time and traffic light. */
+  onFrame?: (t: number, signal?: SignalState) => void;
 }
 
 /** With reduced motion the picture is redrawn as a still every few seconds. */
@@ -37,15 +33,19 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
   locationType,
   size,
   label,
+  view = 'top',
+  onFrame,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onFrameRef = useRef(onFrame);
+  onFrameRef.current = onFrame;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const scene = createScene(sceneKindFor(locationType), cameraId, speedLimitKmh);
+    const scene = createEngine(view, cameraId, speedLimitKmh, locationType);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const frameInterval = size === 'card' ? 1000 / 30 : 0;
 
@@ -62,7 +62,8 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       ctx.drawImage(background, 0, 0);
       ctx.setTransform(scale, 0, 0, scale, offsetX, offsetY);
       const labelSize = Math.min(20, Math.max(7, LABEL_CSS_PX[size] / cssScale));
-      drawDynamic(ctx, scene, labelSize);
+      scene.drawDynamic(ctx, labelSize);
+      onFrameRef.current?.(scene.t, scene.signal);
     };
 
     const resize = () => {
@@ -84,7 +85,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       const bg = background.getContext('2d');
       if (bg) {
         bg.setTransform(scale, 0, 0, scale, offsetX, offsetY);
-        drawBackground(bg, scene);
+        scene.drawBackground(bg);
       }
       draw();
     };
@@ -104,7 +105,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       const elapsed = now - last;
       if (elapsed < frameInterval) return;
       last = now;
-      stepScene(scene, Math.min(elapsed / 1000, 0.1));
+      scene.step(Math.min(elapsed / 1000, 0.1));
       draw();
     };
 
@@ -123,7 +124,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
 
       if (stills && stillTimer === undefined) {
         stillTimer = window.setInterval(() => {
-          advanceScene(scene, REDUCED_MOTION_STEP_MS / 1000);
+          scene.advance(REDUCED_MOTION_STEP_MS / 1000);
           draw();
         }, REDUCED_MOTION_STEP_MS);
       } else if (!stills && stillTimer !== undefined) {
@@ -151,7 +152,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       cancelAnimationFrame(frame);
       window.clearInterval(stillTimer);
     };
-  }, [cameraId, speedLimitKmh, locationType, size]);
+  }, [cameraId, speedLimitKmh, locationType, size, view]);
 
   return (
     <canvas ref={canvasRef} role="img" aria-label={label} className="block h-full w-full" data-testid="traffic-simulation" />
