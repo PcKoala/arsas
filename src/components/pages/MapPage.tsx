@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { LngLatBounds, Map as MapLibreMap, Marker, NavigationControl, Popup } from 'maplibre-gl';
+import {
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  Popup,
+  setWorkerUrl,
+} from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { useArsas } from '../../context/ArsasContext';
 import { MAP_CENTER, MAP_ZOOM } from '../../data/mockData';
 import { Camera, CameraLocation } from '../../types/arsas';
@@ -9,6 +17,10 @@ import { FiltersButton } from '../panels/FiltersPanel';
 import { Card, EmptyState, PageHeader, StatusBadge } from '../ui';
 
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+
+// MapLibre looks for its worker next to its own file, which is not where Vite puts it.
+// Point it at the worker file explicitly so tiles can be processed.
+setWorkerUrl(maplibreWorkerUrl);
 
 /** Builds the marker element: a status-coloured circle with a white border. */
 function createMarkerElement(cam: Camera): HTMLButtonElement {
@@ -118,8 +130,10 @@ const MapPage: React.FC = () => {
       loaded = true;
       setLoadError(false);
     });
-    map.on('error', () => {
-      if (!loaded) setLoadError(true);
+    // Show the message only if the map itself fails (style or worker), not for a single tile.
+    map.on('error', (e) => {
+      const isTileError = 'sourceId' in e && Boolean((e as { sourceId?: string }).sourceId);
+      if (!loaded && !isTileError) setLoadError(true);
     });
     mapRef.current = map;
 
@@ -221,7 +235,10 @@ const MapPage: React.FC = () => {
 
         {/* Map */}
         <Card className="relative min-h-[420px] flex-1 overflow-hidden">
-          <div ref={containerRef} className="absolute inset-0" />
+          {/* MapLibre sets position: relative on its container, so the absolute sizing lives on a wrapper. */}
+          <div className="absolute inset-0">
+            <div ref={containerRef} className="h-full w-full" />
+          </div>
 
           {/* Legend */}
           <div className="absolute top-3 left-3 rounded-md border border-slate-200 bg-white/95 px-3 py-2 text-sm shadow-sm">
