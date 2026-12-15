@@ -314,7 +314,7 @@ const EventLogTab: React.FC = () => {
                     {et ? typeNameLabel(et.typeName) : 'Unknown event type'}
                   </td>
                   <td className={tdClass}>
-                    <div className="whitespace-nowrap">{cam?.cameraName ?? ev.cameraId}</div>
+                    <div className="whitespace-nowrap">{cam?.cameraName ?? 'Unknown camera'}</div>
                     <div className="text-slate-500">{loc?.locationName}</div>
                   </td>
                   <td className={`${tdClass} min-w-[260px]`}>{ev.description}</td>
@@ -449,7 +449,7 @@ const PlateRecognitionTab: React.FC = () => {
                     {det.recognitionConfidence != null ? `${det.recognitionConfidence.toFixed(1)}%` : '—'}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
-                    <div>{cam?.cameraName ?? det.cameraId}</div>
+                    <div>{cam?.cameraName ?? 'Unknown camera'}</div>
                     <div className="text-slate-500 tabular-nums">{formatDateTime(det.detectionTime)}</div>
                   </td>
                   <td className={`${tdClass} text-right`}>

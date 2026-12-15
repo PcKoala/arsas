@@ -131,7 +131,7 @@ export const PlaybackBar: React.FC<{ compact?: boolean }> = ({ compact = false }
               type="button"
               tabIndex={-1}
               onClick={() => jumpToEvent(ev.cameraId, ev.eventTime)}
-              title={`${formatTimeHms(ev.eventTime)} — ${(et ? typeNameLabel(et.typeName) : 'Event')} (${cam?.cameraName ?? ev.cameraId})`}
+              title={`${formatTimeHms(ev.eventTime)} — ${(et ? typeNameLabel(et.typeName) : 'Event')} (${cam?.cameraName ?? 'Unknown camera'})`}
               className="absolute top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm"
               style={{ left: `${pct}%`, backgroundColor: getSeverityStyles(getEventSeverity(ev)).markerBg }}
             />

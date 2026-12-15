@@ -39,7 +39,7 @@ export const EvidencePreviewModal: React.FC = () => {
       open
       onClose={close}
       title="Plate reading"
-      subtitle={`${camera?.cameraName ?? detection.cameraId}, ${formatDateTime(detection.detectionTime)}`}
+      subtitle={`${camera?.cameraName ?? 'Unknown camera'}, ${formatDateTime(detection.detectionTime)}`}
     >
       <div className="space-y-5 p-5">
         <div className="flex flex-wrap items-center gap-2">

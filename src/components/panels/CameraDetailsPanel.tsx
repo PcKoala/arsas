@@ -86,8 +86,8 @@ export const CameraDetailsPanel: React.FC = () => {
             <dd className="mt-1 font-medium text-slate-900">{focusedCamera.speedLimitKmh ?? '—'} km/h</dd>
           </div>
           <div>
-            <dt className="text-slate-500">Camera ID</dt>
-            <dd className="mt-1 text-slate-900">{focusedCamera.cameraId}</dd>
+            <dt className="text-slate-500">Camera</dt>
+            <dd className="mt-1 text-slate-900">{focusedCamera.cameraName}</dd>
           </div>
           {location && (
             <>

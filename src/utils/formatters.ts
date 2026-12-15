@@ -50,6 +50,14 @@ export function formatTravelDirection(det: {
   return det.additionalData.wrongWay === true ? `${dir} (wrong way)` : dir;
 }
 
+/**
+ * Short code from camera_name, for map labels and file names:
+ * "CAM-01 JORR Pondok Pinang" -> "CAM-01".
+ */
+export function cameraShortName(cameraName: string): string {
+  return cameraName.trim().split(/\s+/)[0] || cameraName;
+}
+
 /** Same calendar day in WIB. */
 export function isSameDay(a: string | number, b: string | number): boolean {
   const da = toDate(a);

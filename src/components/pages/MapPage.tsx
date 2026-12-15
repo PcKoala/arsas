@@ -15,7 +15,7 @@ import { useArsas } from '../../context/ArsasContext';
 import { MAP_CENTER, MAP_ZOOM } from '../../config/app';
 import { Search, X } from 'lucide-react';
 import { Camera, CameraLocation, CameraStatus, JAKARTA_AREAS, JakartaArea } from '../../types/arsas';
-import { getStatusStyles } from '../../utils/formatters';
+import { getStatusStyles, cameraShortName } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import { Card, EmptyState, PageHeader, StatusBadge, inputClass } from '../ui';
 import { cameraStatusToUi } from '../../data/mappings';
@@ -45,8 +45,7 @@ function cameraPosition(cam: Camera, loc: CameraLocation | undefined): [number, 
   return lng != null && lat != null ? [lng, lat] : null;
 }
 
-/** Short map label: the first word of camera_name ("CAM-01 JORR Pondok Pinang" -> "CAM-01"). */
-const shortCameraLabel = (cameraName: string) => cameraName.split(/\s+/)[0] ?? cameraName;
+
 
 function toGeoJson(cameras: Camera[], locations: CameraLocation[]): CameraFeatureCollection {
   const byId = new Map(locations.map((l) => [l.locationId, l]));
@@ -62,7 +61,7 @@ function toGeoJson(cameras: Camera[], locations: CameraLocation[]): CameraFeatur
           geometry: { type: 'Point' as const, coordinates: position },
           properties: {
             cameraId: cam.cameraId,
-            label: shortCameraLabel(cam.cameraName),
+            label: cameraShortName(cam.cameraName),
             name: cam.cameraName,
             status: cameraStatusToUi(cam.cameraStatus),
           },
@@ -298,7 +297,7 @@ const MapPage: React.FC = () => {
       const loc = cam.locationId != null ? locationById.get(cam.locationId) : undefined;
       if (areaFilter && loc?.area !== areaFilter) return false;
       if (!q) return true;
-      return [String(cam.cameraId), cam.cameraName, loc?.locationName ?? '', loc?.locationDescription ?? ''].some((v) =>
+      return [cam.cameraName, loc?.locationName ?? '', loc?.locationDescription ?? ''].some((v) =>
         v.toLowerCase().includes(q),
       );
     });

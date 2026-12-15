@@ -40,7 +40,7 @@ import {
   VehicleDetection,
   VehicleType,
 } from '../types/arsas';
-import { formatTimeHms, toWibIso } from '../utils/formatters';
+import { cameraShortName, formatTimeHms, toWibIso } from '../utils/formatters';
 
 interface ArsasContextValue {
   // Auth & RBAC
@@ -85,6 +85,10 @@ interface ArsasContextValue {
   cameraMaintenance: CameraMaintenance[];
 
   // Lookups
+  /** camera_name of a camera, for display ("Unknown camera" if it no longer exists). */
+  getCameraName: (cameraId: number) => string;
+  /** Detections, events and maintenance records of a camera; any of them blocks deleting it. */
+  getCameraUsage: (cameraId: number) => api.CameraUsage;
   /** Plate of a detection: vehicles.simulated_identifier via vehicle_id. */
   getPlate: (detection: VehicleDetection) => string;
   getVehicle: (vehicleId: number | null) => Vehicle | undefined;
@@ -325,6 +329,20 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     detectionMedia.forEach((m) => map.set(m.detectionId, [...(map.get(m.detectionId) ?? []), m]));
     return map;
   }, [detectionMedia]);
+
+  const cameraById = useMemo(() => new Map(cameras.map((c) => [c.cameraId, c])), [cameras]);
+  const getCameraName = useCallback(
+    (cameraId: number) => cameraById.get(cameraId)?.cameraName ?? 'Unknown camera',
+    [cameraById],
+  );
+  const getCameraUsage = useCallback(
+    (cameraId: number): api.CameraUsage => ({
+      detections: vehicleDetections.filter((d) => d.cameraId === cameraId).length,
+      events: trafficEvents.filter((e) => e.cameraId === cameraId).length,
+      maintenance: cameraMaintenance.filter((m) => m.cameraId === cameraId).length,
+    }),
+    [vehicleDetections, trafficEvents, cameraMaintenance],
+  );
 
   const getVehicle = useCallback(
     (vehicleId: number | null) => (vehicleId == null ? undefined : vehicleById.get(vehicleId)),
@@ -610,16 +628,16 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const triggerSnapshot = useCallback(
     (cameraId: number) => {
-      const cam = cameras.find((c) => c.cameraId === cameraId);
+      const name = getCameraName(cameraId);
       const timeLabel = formatTimeHms(seekTimeMs).replace(/:/g, '');
-      const filename = `ARSAS_CAM${cameraId}_${timeLabel}.png`;
+      const filename = `ARSAS_${cameraShortName(name)}_${timeLabel}.png`;
       addToast({
         title: 'Snapshot saved',
-        description: `${cam?.cameraName ?? `Camera ${cameraId}`} image saved as ${filename}`,
+        description: `${name} image saved as ${filename}`,
         variant: 'success',
       });
     },
-    [cameras, seekTimeMs, addToast],
+    [getCameraName, seekTimeMs, addToast],
   );
 
   // ---------------------------------------------------------------------------
@@ -694,9 +712,9 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
       const cam = cameras.find((c) => c.cameraId === id);
-      void run('Could not remove camera', async () => {
+      void run('Cannot Delete Camera', async () => {
         await api.deleteCamera(id);
-        await Promise.all([refresh.cameras(), refresh.events(), refresh.detections(), refresh.media(), refresh.maintenance()]);
+        await refresh.cameras();
         setSelectedCameraIds((prev) => prev.filter((cid) => cid !== id));
         const remaining = cameras.filter((c) => c.cameraId !== id);
         if (focusedCameraId === id && remaining[0]) {
@@ -904,7 +922,6 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateCameraStatus = useCallback(
     (cameraId: number, status: CameraStatus) => {
-      const target = cameras.find((c) => c.cameraId === cameraId);
       void run('Could not change camera status', async () => {
         await api.setCameraStatus(cameraId, cameraStatusToDb(status), {
           at: toWibIso(seekTimeMs),
@@ -913,28 +930,27 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await Promise.all([refresh.cameras(), refresh.events()]);
         addToast({
           title: `Camera Status: ${status.toUpperCase()}`,
-          description: `${target?.cameraName ?? `Camera ${cameraId}`} updated across all views.`,
+          description: `${getCameraName(cameraId)} updated across all views.`,
           variant: status === 'online' ? 'success' : status === 'maintenance' ? 'warning' : 'error',
         });
       });
     },
-    [cameras, seekTimeMs, run, refresh, addToast],
+    [getCameraName, seekTimeMs, run, refresh, addToast],
   );
 
   const addMaintenanceRecord = useCallback(
     (record: api.MaintenanceInput) => {
-      const cam = cameras.find((c) => c.cameraId === record.cameraId);
       void run('Could not log maintenance', async () => {
         await api.addMaintenance(record, toWibIso(seekTimeMs));
         await Promise.all([refresh.maintenance(), refresh.cameras()]);
         addToast({
           title: 'Maintenance Logged',
-          description: `${record.maintenanceType} scheduled for ${cam?.cameraName ?? `camera ${record.cameraId}`}`,
+          description: `${record.maintenanceType} scheduled for ${getCameraName(record.cameraId)}`,
           variant: 'success',
         });
       });
     },
-    [cameras, seekTimeMs, run, refresh, addToast],
+    [getCameraName, seekTimeMs, run, refresh, addToast],
   );
 
   const updateMaintenanceStatus = useCallback(
@@ -982,6 +998,8 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     trafficEvents,
     simulatorSessions,
     cameraMaintenance,
+    getCameraName,
+    getCameraUsage,
     getPlate,
     getVehicle,
     getEventType,

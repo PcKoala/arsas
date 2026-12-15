@@ -171,7 +171,7 @@ export const OverviewPage: React.FC = () => {
                           </span>
                           <span className="mt-1 block text-sm text-slate-700">{ev.description}</span>
                           <span className="mt-0.5 block text-sm text-slate-500">
-                            {cam?.cameraName ?? ev.cameraId}
+                            {cam?.cameraName ?? 'Unknown camera'}
                           </span>
                         </span>
                         <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" />

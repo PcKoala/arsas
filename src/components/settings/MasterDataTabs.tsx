@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useArsas } from '../../context/ArsasContext';
 import {
+  Camera,
   CameraStatus,
   EventSeverity,
   JAKARTA_AREAS,
@@ -11,7 +12,9 @@ import {
 import { isAllowedStreamUrl } from '../../utils/video';
 import { formatDate } from '../../utils/formatters';
 import {
+  Button,
   Field,
+  Modal,
   Plate,
   SeverityBadge,
   StatusBadge,
@@ -190,8 +193,17 @@ export const LocationsTab: React.FC = () => {
 const TODAY = '2026-12-10';
 
 export const CamerasTab: React.FC = () => {
-  const { cameras, cameraLocations, addCamera, updateCamera, deleteCamera } = useArsas();
+  const { cameras, cameraLocations, addCamera, updateCamera, deleteCamera, getCameraUsage, updateCameraStatus } =
+    useArsas();
   const formRef = useRef<HTMLFormElement>(null);
+  /** Camera whose delete was refused because it has recorded history. */
+  const [blocked, setBlocked] = useState<Camera | null>(null);
+
+  const requestDelete = (cam: Camera) => {
+    const usage = getCameraUsage(cam.cameraId);
+    if (usage.detections + usage.events + usage.maintenance > 0) setBlocked(cam);
+    else deleteCamera(cam.cameraId);
+  };
   const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [locId, setLocId] = useState<number | null>(cameraLocations[0]?.locationId ?? null);
@@ -242,7 +254,11 @@ export const CamerasTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId != null ? `Edit camera ${editingId}` : 'Add a camera'}
+        title={
+          editingId != null
+            ? `Edit camera ${cameras.find((c) => c.cameraId === editingId)?.cameraName ?? ''}`.trim()
+            : 'Add a camera'
+        }
         isEditing={editingId != null}
         submitLabel={editingId != null ? 'Save changes' : 'Add camera'}
         onSubmit={submit}
@@ -318,16 +334,15 @@ export const CamerasTab: React.FC = () => {
       </FormCard>
 
       <TableWrap>
-        <TableHead columns={['ID', 'Camera', 'Location', 'Speed limit', 'Status', 'Video', 'Installed', 'Actions']} />
+        <TableHead columns={['Camera', 'Location', 'Speed limit', 'Status', 'Video', 'Installed', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {cameras.map((cam) => {
             const loc = cameraLocations.find((l) => l.locationId === cam.locationId);
             return (
               <tr key={cam.cameraId}>
-                <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{cam.cameraId}</td>
                 <td className={`${tdClass} font-medium text-slate-900`}>{cam.cameraName}</td>
                 <td className={tdClass}>
-                  <div>{loc?.locationName ?? cam.locationId}</div>
+                  <div>{loc?.locationName ?? cam.locationDescription}</div>
                   <div className="text-slate-500">{loc?.area}</div>
                 </td>
                 <td className={`${tdClass} whitespace-nowrap`}>{cam.speedLimitKmh ?? '—'} km/h</td>
@@ -351,7 +366,7 @@ export const CamerasTab: React.FC = () => {
                       setStreamUrl(cam.streamUrl ?? '');
                       scrollToForm(formRef);
                     }}
-                    onDelete={() => deleteCamera(cam.cameraId)}
+                    onDelete={() => requestDelete(cam)}
                   />
                 </td>
               </tr>
@@ -359,7 +374,60 @@ export const CamerasTab: React.FC = () => {
           })}
         </tbody>
       </TableWrap>
+
+      {blocked && (
+        <CameraInUseDialog
+          camera={blocked}
+          usage={getCameraUsage(blocked.cameraId)}
+          onClose={() => setBlocked(null)}
+          onDeactivate={() => {
+            updateCameraStatus(blocked.cameraId, 'offline');
+            setBlocked(null);
+          }}
+        />
+      )}
     </div>
+  );
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Shown instead of deleting a camera that has detections, events or maintenance records. */
+const CameraInUseDialog: React.FC<{
+  camera: Camera;
+  usage: { detections: number; events: number; maintenance: number };
+  onClose: () => void;
+  onDeactivate: () => void;
+}> = ({ camera, usage, onClose, onDeactivate }) => {
+  const alreadyInactive = camera.cameraStatus === 'INACTIVE';
+  const parts = [
+    usage.detections > 0 && plural(usage.detections, 'plate reading'),
+    usage.events > 0 && plural(usage.events, 'event'),
+    usage.maintenance > 0 && plural(usage.maintenance, 'maintenance record'),
+  ].filter((p): p is string => Boolean(p));
+  return (
+    <Modal open onClose={onClose} title={`${camera.cameraName} cannot be deleted`} widthClass="max-w-lg">
+      <div className="space-y-4 p-5 text-sm text-slate-700">
+        <p>
+          This camera has {parts.join(', ')}. Deleting it would remove that history, so it is kept.
+        </p>
+        <p>
+          {alreadyInactive
+            ? 'The camera is already inactive (shown as Offline), so it records nothing new.'
+            : 'You can deactivate it instead: it will show as Offline and record nothing new, and its history stays available.'}
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            {alreadyInactive ? 'Close' : 'Cancel'}
+          </Button>
+          {!alreadyInactive && (
+            <Button variant="primary" onClick={onDeactivate}>
+              Deactivate
+            </Button>
+          )}
+        </div>
+      </div>
+    </Modal>
   );
 };
 

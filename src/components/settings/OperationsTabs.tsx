@@ -287,7 +287,7 @@ export const MaintenanceTab: React.FC = () => {
                 return (
                   <tr key={rec.maintenanceId}>
                     <td className={`${tdClass} whitespace-nowrap font-medium text-slate-900`}>
-                      {cam?.cameraName ?? rec.cameraId}
+                      {cam?.cameraName ?? 'Unknown camera'}
                     </td>
                     <td className={tdClass}>{rec.maintenanceType}</td>
                     <td className={`${tdClass} whitespace-nowrap`}>{formatDate(rec.maintenanceDate)}</td>

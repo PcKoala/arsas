@@ -151,18 +151,34 @@ export async function updateCamera(camera: Camera): Promise<Camera> {
   return respond(db.cameras[i]);
 }
 
+/** Records that point at a camera. A camera with any of them cannot be deleted. */
+export interface CameraUsage {
+  detections: number;
+  events: number;
+  maintenance: number;
+}
+
+export async function getCameraUsage(cameraId: number): Promise<CameraUsage> {
+  return respond(cameraUsage(cameraId));
+}
+
+function cameraUsage(cameraId: number): CameraUsage {
+  return {
+    detections: db.vehicleDetections.filter((d) => d.cameraId === cameraId).length,
+    events: db.trafficEvents.filter((e) => e.cameraId === cameraId).length,
+    maintenance: db.cameraMaintenance.filter((m) => m.cameraId === cameraId).length,
+  };
+}
+
+/**
+ * Deletes a camera that has no detections, events or maintenance records (the foreign keys
+ * have no ON DELETE CASCADE). Cameras with history should be set INACTIVE instead.
+ * Its status log goes with it: it only describes the camera itself.
+ */
 export async function deleteCamera(cameraId: number): Promise<void> {
-  const referenced =
-    db.vehicleDetections.some((d) => d.cameraId === cameraId) ||
-    db.cameraMaintenance.some((m) => m.cameraId === cameraId) ||
-    db.trafficEvents.some((e) => e.cameraId === cameraId);
-  // The FKs have no ON DELETE CASCADE; the prototype removes the camera's history with it.
-  if (referenced) {
-    const detIds = new Set(db.vehicleDetections.filter((d) => d.cameraId === cameraId).map((d) => d.detectionId));
-    db.detectionMedia = db.detectionMedia.filter((m) => !detIds.has(m.detectionId));
-    db.trafficEvents = db.trafficEvents.filter((e) => e.cameraId !== cameraId);
-    db.vehicleDetections = db.vehicleDetections.filter((d) => d.cameraId !== cameraId);
-    db.cameraMaintenance = db.cameraMaintenance.filter((m) => m.cameraId !== cameraId);
+  const usage = cameraUsage(cameraId);
+  if (usage.detections + usage.events + usage.maintenance > 0) {
+    throw new DataError('This camera has recorded history. Deactivate it instead.');
   }
   db.cameraStatusLogs = db.cameraStatusLogs.filter((l) => l.cameraId !== cameraId);
   db.cameras = db.cameras.filter((c) => c.cameraId !== cameraId);
@@ -393,6 +409,7 @@ export async function recordSimulatedDetection(input: SimulatedDetectionInput): 
     throw new DataError('Recognition confidence must be between 0 and 100.');
   }
   const vehicleType = db.vehicleTypes.find((t) => t.vehicleTypeId === vehicle.vehicleTypeId);
+  const cameraCode = camera.cameraName.trim().split(/\s+/)[0] || 'CAM';
 
   const detection: VehicleDetection = {
     detectionId: nextId(db.vehicleDetections, 'detectionId'),
@@ -416,7 +433,7 @@ export async function recordSimulatedDetection(input: SimulatedDetectionInput): 
     mediaId: nextId(db.detectionMedia, 'mediaId'),
     detectionId: detection.detectionId,
     mediaType: 'IMAGE',
-    mediaReference: `EVD_SIM_${detection.detectionId}_CAM${camera.cameraId}.jpg`,
+    mediaReference: `EVD_SIM_${detection.detectionId}_${cameraCode}.jpg`,
     capturedAt: input.detectionTime,
     description: 'Plate capture (simulated)',
   };
