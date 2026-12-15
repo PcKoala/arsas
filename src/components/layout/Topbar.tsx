@@ -55,7 +55,8 @@ export const Topbar: React.FC<TopbarProps> = ({ onToggleSidebar }) => {
         <div className="hidden text-right leading-tight sm:block">
           <div className="text-sm font-medium text-slate-900">{currentUser.name}</div>
           <div className="text-xs text-slate-600">
-            {currentUser.role} · {currentUser.badgeId}
+            {currentUser.role}
+            {currentUser.badgeId ? ` · ${currentUser.badgeId}` : ''}
           </div>
         </div>
 

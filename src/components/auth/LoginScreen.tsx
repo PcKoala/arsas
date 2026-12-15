@@ -2,11 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import {
-  DEMO_VERIFICATION_CODE,
-  DemoAccount,
   MAX_CODE_ATTEMPTS,
-  findDemoAccount,
-} from '../../config/demoAccounts';
+  PendingSignIn,
+  resendSignInCode,
+  signInWithPassword,
+  verifySignInCode,
+} from '../../auth/fakeAuth';
 import { Button, Field, inputClass } from '../ui';
 
 const EMBLEM_URL = `${import.meta.env.BASE_URL}arsas-emblem.svg`;
@@ -24,7 +25,7 @@ function maskEmail(email: string): string {
 export const LoginScreen: React.FC = () => {
   const { login } = useArsas();
   const [step, setStep] = useState<Step>('credentials');
-  const [account, setAccount] = useState<DemoAccount | null>(null);
+  const [account, setAccount] = useState<PendingSignIn | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -41,11 +42,10 @@ export const LoginScreen: React.FC = () => {
     if (step === 'code') codeRef.current?.focus();
   }, [step]);
 
-  const afterDelay = (fn: () => void) => {
+  const afterDelay = (fn: () => Promise<void>) => {
     setBusy(true);
     timer.current = window.setTimeout(() => {
-      setBusy(false);
-      fn();
+      void fn().finally(() => setBusy(false));
     }, CHECK_DELAY_MS);
   };
 
@@ -66,8 +66,8 @@ export const LoginScreen: React.FC = () => {
       setError('Enter your email and password.');
       return;
     }
-    afterDelay(() => {
-      const found = findDemoAccount(email, password);
+    afterDelay(async () => {
+      const found = await signInWithPassword(email, password);
       if (!found) {
         setError('The email or password is incorrect.');
         return;
@@ -88,9 +88,10 @@ export const LoginScreen: React.FC = () => {
       setError('Enter the 6-digit code.');
       return;
     }
-    afterDelay(() => {
-      if (code === DEMO_VERIFICATION_CODE) {
-        login(account.profile);
+    afterDelay(async () => {
+      const profile = await verifySignInCode(account, code);
+      if (profile) {
+        login(profile);
         return;
       }
       const used = attempts + 1;
@@ -107,6 +108,7 @@ export const LoginScreen: React.FC = () => {
   };
 
   const resendCode = () => {
+    if (account) void resendSignInCode(account);
     setError('');
     setNotice('A new code has been sent.');
     setCode('');

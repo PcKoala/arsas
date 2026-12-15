@@ -4,6 +4,7 @@ import { useArsas } from '../../context/ArsasContext';
 import { CameraStatus, MaintenanceStatus } from '../../types/arsas';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 import { Badge, Button, Card, Field, StatusBadge, TableWrap, inputClass, tdClass, thClass } from '../ui';
+import { cameraStatusToUi, maintenanceStatusToDb, maintenanceStatusToUi, sessionStatusLabel } from '../../data/mappings';
 
 /* ------------------------------------------------------------------ */
 /* Simulation                                                          */
@@ -21,7 +22,7 @@ export const SimulationTab: React.FC = () => {
   const [sessionName, setSessionName] = useState('');
 
   const capturedCount = activeSession
-    ? vehicleDetections.filter((d) => d.sessionId === activeSession.id).length
+    ? vehicleDetections.filter((d) => d.sessionId === activeSession.sessionId).length
     : 0;
 
   return (
@@ -57,7 +58,7 @@ export const SimulationTab: React.FC = () => {
                 <Button
                   variant="danger"
                   icon={<Square className="h-4 w-4" />}
-                  onClick={() => stopSimulationSession(activeSession.id)}
+                  onClick={() => stopSimulationSession(activeSession.sessionId)}
                 >
                   Stop simulation
                 </Button>
@@ -113,16 +114,16 @@ export const SimulationTab: React.FC = () => {
         </thead>
         <tbody className="divide-y divide-slate-200">
           {simulatorSessions.map((s) => (
-            <tr key={s.id}>
-              <td className={`${tdClass} text-slate-600`}>{s.id}</td>
+            <tr key={s.sessionId}>
+              <td className={`${tdClass} text-slate-600`}>{s.sessionId}</td>
               <td className={`${tdClass} font-medium text-slate-900`}>{s.sessionName}</td>
               <td className={`${tdClass} whitespace-nowrap`}>{formatDateTime(s.startTime)}</td>
               <td className={`${tdClass} whitespace-nowrap`}>{s.endTime ? formatDateTime(s.endTime) : '—'}</td>
               <td className={tdClass}>
-                {s.status === 'active' ? (
-                  <Badge className="bg-green-50 text-green-800 border-green-200">Running</Badge>
+                {s.sessionStatus === 'RUNNING' ? (
+                  <Badge className="bg-green-50 text-green-800 border-green-200">{sessionStatusLabel(s.sessionStatus)}</Badge>
                 ) : (
-                  <Badge>Stopped</Badge>
+                  <Badge>{sessionStatusLabel(s.sessionStatus)}</Badge>
                 )}
               </td>
             </tr>
@@ -149,7 +150,7 @@ export const MaintenanceTab: React.FC = () => {
     updateMaintenanceStatus,
   } = useArsas();
 
-  const [cameraId, setCameraId] = useState(cameras[0]?.id ?? '');
+  const [cameraId, setCameraId] = useState<number | null>(cameras[0]?.cameraId ?? null);
   const [type, setType] = useState('');
   const [date, setDate] = useState('2026-12-10');
   const [status, setStatus] = useState<MaintenanceStatus>('Scheduled');
@@ -158,12 +159,13 @@ export const MaintenanceTab: React.FC = () => {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!type.trim() || !tech.trim()) return;
+    if (!type.trim() || !tech.trim() || cameraId == null) return;
     addMaintenanceRecord({
       cameraId,
       maintenanceType: type.trim(),
-      maintenanceDate: date,
-      status,
+      description: null,
+      maintenanceDate: `${date}T09:00:00+07:00`,
+      maintenanceStatus: maintenanceStatusToDb(status),
       technicianName: tech.trim(),
       notes: notes.trim() || 'Routine inspection.',
     });
@@ -181,19 +183,19 @@ export const MaintenanceTab: React.FC = () => {
         </p>
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {cameras.map((cam) => {
-            const loc = cameraLocations.find((l) => l.id === cam.locationId);
+            const loc = cameraLocations.find((l) => l.locationId === cam.locationId);
             return (
-              <Card key={cam.id} className="p-4">
+              <Card key={cam.cameraId} className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="truncate text-sm font-medium text-slate-900">{cam.cameraName}</div>
                     <div className="truncate text-sm text-slate-600">{loc?.locationName}</div>
                   </div>
-                  <StatusBadge status={cam.status} />
+                  <StatusBadge status={cameraStatusToUi(cam.cameraStatus)} />
                 </div>
                 <select
-                  value={cam.status}
-                  onChange={(e) => updateCameraStatus(cam.id, e.target.value as CameraStatus)}
+                  value={cameraStatusToUi(cam.cameraStatus)}
+                  onChange={(e) => updateCameraStatus(cam.cameraId, e.target.value as CameraStatus)}
                   aria-label={`Status for ${cam.cameraName}`}
                   className={`${inputClass} mt-3`}
                 >
@@ -219,9 +221,9 @@ export const MaintenanceTab: React.FC = () => {
           <div className="grid grid-cols-1 gap-4 p-5 md:grid-cols-2 xl:grid-cols-3">
             <Field label="Camera">
               {(id) => (
-                <select id={id} value={cameraId} onChange={(e) => setCameraId(e.target.value)} className={inputClass}>
+                <select id={id} value={cameraId ?? ''} onChange={(e) => setCameraId(Number(e.target.value))} className={inputClass}>
                   {cameras.map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <option key={c.cameraId} value={c.cameraId}>
                       {c.cameraName}
                     </option>
                   ))}
@@ -281,9 +283,9 @@ export const MaintenanceTab: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-200">
               {cameraMaintenance.map((rec) => {
-                const cam = cameras.find((c) => c.id === rec.cameraId);
+                const cam = cameras.find((c) => c.cameraId === rec.cameraId);
                 return (
-                  <tr key={rec.id}>
+                  <tr key={rec.maintenanceId}>
                     <td className={`${tdClass} whitespace-nowrap font-medium text-slate-900`}>
                       {cam?.cameraName ?? rec.cameraId}
                     </td>
@@ -293,8 +295,8 @@ export const MaintenanceTab: React.FC = () => {
                     <td className={`${tdClass} min-w-[220px]`}>{rec.notes}</td>
                     <td className={tdClass}>
                       <select
-                        value={rec.status}
-                        onChange={(e) => updateMaintenanceStatus(rec.id, e.target.value as MaintenanceStatus)}
+                        value={maintenanceStatusToUi(rec.maintenanceStatus)}
+                        onChange={(e) => updateMaintenanceStatus(rec.maintenanceId, e.target.value as MaintenanceStatus)}
                         aria-label={`Status for ${rec.maintenanceType}`}
                         className={`${inputClass} w-auto`}
                       >

@@ -4,6 +4,7 @@ import { useArsas } from '../../context/ArsasContext';
 import { JAKARTA_AREAS } from '../../types/arsas';
 import { getSeverityStyles, getStatusStyles } from '../../utils/formatters';
 import { Button, SlideOver, inputClass } from '../ui';
+import { cameraStatusToUi, severityToUi, typeNameLabel } from '../../data/mappings';
 
 /** Number of filter groups that are narrowed down from "everything". */
 function useActiveFilterCount() {
@@ -30,15 +31,23 @@ export const FiltersButton: React.FC = () => {
   );
 };
 
-const CheckList: React.FC<{
+function CheckList<Id extends string | number>({
+  title,
+  searchPlaceholder,
+  items,
+  selected,
+  onToggle,
+  onAll,
+  onNone,
+}: {
   title: string;
   searchPlaceholder: string;
-  items: Array<{ id: string; label: string; dotClass?: string; hint: string }>;
-  selected: string[];
-  onToggle: (id: string) => void;
+  items: Array<{ id: Id; label: string; dotClass?: string; hint: string }>;
+  selected: Id[];
+  onToggle: (id: Id) => void;
   onAll: () => void;
   onNone: () => void;
-}> = ({ title, searchPlaceholder, items, selected, onToggle, onAll, onNone }) => {
+}) {
   const [query, setQuery] = useState('');
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -95,7 +104,7 @@ const CheckList: React.FC<{
       </ul>
     </section>
   );
-};
+}
 
 export const FiltersPanel: React.FC = () => {
   const {
@@ -151,10 +160,10 @@ export const FiltersPanel: React.FC = () => {
           items={JAKARTA_AREAS.map((area) => ({
             id: area,
             label: area,
-            hint: `${cameras.filter((c) => getCameraArea(c.id) === area).length} cameras`,
+            hint: `${cameras.filter((c) => getCameraArea(c.cameraId) === area).length} cameras`,
           }))}
           selected={selectedAreas}
-          onToggle={(id) => toggleAreaFilter(id as (typeof JAKARTA_AREAS)[number])}
+          onToggle={toggleAreaFilter}
           onAll={selectAllAreas}
           onNone={clearAllAreas}
         />
@@ -162,8 +171,8 @@ export const FiltersPanel: React.FC = () => {
           title="Cameras"
           searchPlaceholder="Search cameras"
           items={cameras.map((c) => {
-            const s = getStatusStyles(c.status);
-            return { id: c.id, label: c.cameraName, dotClass: s.dotClass, hint: getCameraArea(c.id) ?? s.label };
+            const s = getStatusStyles(cameraStatusToUi(c.cameraStatus));
+            return { id: c.cameraId, label: c.cameraName, dotClass: s.dotClass, hint: getCameraArea(c.cameraId) ?? s.label };
           })}
           selected={selectedCameraIds}
           onToggle={toggleCameraFilter}
@@ -174,8 +183,8 @@ export const FiltersPanel: React.FC = () => {
           title="Event types"
           searchPlaceholder="Search event types"
           items={eventTypes.map((et) => {
-            const s = getSeverityStyles(et.severity);
-            return { id: et.id, label: et.typeName, dotClass: s.dotClass, hint: s.label };
+            const s = getSeverityStyles(severityToUi(et.severity));
+            return { id: et.eventTypeId, label: typeNameLabel(et.typeName), dotClass: s.dotClass, hint: s.label };
           })}
           selected={selectedEventTypeIds}
           onToggle={toggleEventTypeFilter}

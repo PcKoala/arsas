@@ -1,8 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Eye, RotateCcw, Search } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { EventSeverity, TrafficEvent } from '../../types/arsas';
-import { formatDateTime, getColorHex, getSeverityStyles } from '../../utils/formatters';
+import { EVENT_TYPE_NAMES, EventSeverity, TrafficEvent } from '../../types/arsas';
+import { typeNameLabel } from '../../data/mappings';
+import { formatDateTime, formatTravelDirection, getColorHex, getSeverityStyles } from '../../utils/formatters';
 import { FiltersButton } from '../panels/FiltersPanel';
 import {
   Badge,
@@ -40,49 +41,56 @@ const SearchBox: React.FC<{ value: string; onChange: (v: string) => void; placeh
 /* Event log                                                           */
 /* ------------------------------------------------------------------ */
 
-const SEVERITY_ORDER: EventSeverity[] = ['critical', 'high', 'medium', 'low'];
+const SEVERITY_ORDER: EventSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
-/** One-click case filters, in this order. Only types present in the data are shown. */
-const CASE_TYPES = ['Speeding', 'Red Light', 'Wrong Way', 'Watchlist Match'] as const;
+/** One-click case filters (event_types.type_name), in this order. Only types present in the data are shown. */
+const CASE_TYPES = [
+  EVENT_TYPE_NAMES.speeding,
+  EVENT_TYPE_NAMES.redLight,
+  EVENT_TYPE_NAMES.wrongWay,
+  EVENT_TYPE_NAMES.watchlistMatch,
+] as const;
 type CaseFilter = 'all' | (typeof CASE_TYPES)[number];
 
-/** Value of a datetime-local input ("2026-12-10T08:30") as a timestamp, or null when empty. */
-const inputTime = (value: string) => (value ? new Date(value).getTime() : null);
+/** Value of a datetime-local input ("2026-12-10T08:30"), read as WIB, as a timestamp; null when empty. */
+const inputTime = (value: string) => (value ? new Date(`${value}:00+07:00`).getTime() : null);
 
 const EventLogTab: React.FC = () => {
   const {
     filteredEvents,
     cameras,
     cameraLocations,
-    eventTypes,
     vehicleDetections,
     openCameraDetails,
+    getEventType,
+    getEventSeverity,
+    getPlate,
   } = useArsas();
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [caseFilter, setCaseFilter] = useState<CaseFilter>('all');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [cameraId, setCameraId] = useState('');
+  const [cameraId, setCameraId] = useState<number | null>(null);
   const [severities, setSeverities] = useState<EventSeverity[]>([]);
 
-  const typeById = useMemo(() => new Map(eventTypes.map((t) => [t.id, t])), [eventTypes]);
+  const typeNameOf = useCallback((ev: TrafficEvent) => getEventType(ev)?.typeName ?? ev.eventType, [getEventType]);
 
   /** Case types that appear anywhere in the event data. */
   const availableCases = useMemo(() => {
-    const present = new Set(filteredEvents.map((ev) => typeById.get(ev.eventTypeId)?.typeName));
+    const present = new Set(filteredEvents.map(typeNameOf));
     return CASE_TYPES.filter((name) => present.has(name));
-  }, [filteredEvents, typeById]);
+  }, [filteredEvents, typeNameOf]);
 
   // A case the global filters have since hidden falls back to All.
   const activeCase: CaseFilter = caseFilter === 'all' || availableCases.includes(caseFilter) ? caseFilter : 'all';
 
   const cameraOptions = useMemo(() => {
     const ids = new Set(filteredEvents.map((ev) => ev.cameraId));
-    return cameras.filter((c) => ids.has(c.id)).sort((a, b) => a.id.localeCompare(b.id));
+    return cameras.filter((c) => ids.has(c.cameraId)).sort((a, b) => a.cameraId - b.cameraId);
   }, [filteredEvents, cameras]);
 
-  const activeCamera = cameraOptions.some((c) => c.id === cameraId) ? cameraId : '';
+  const activeCamera = cameraOptions.some((c) => c.cameraId === cameraId) ? cameraId : null;
 
   const fromMs = inputTime(from);
   const toMs = inputTime(to);
@@ -94,13 +102,13 @@ const EventLogTab: React.FC = () => {
     return {
       search: (ev: TrafficEvent) => {
         if (!q) return true;
-        const cam = cameras.find((c) => c.id === ev.cameraId);
-        const det = vehicleDetections.find((d) => d.id === ev.detectionId);
+        const cam = cameras.find((c) => c.cameraId === ev.cameraId);
+        const det = vehicleDetections.find((d) => d.detectionId === ev.detectionId);
         return (
-          ev.description.toLowerCase().includes(q) ||
+          (ev.description ?? '').toLowerCase().includes(q) ||
           (cam?.cameraName.toLowerCase().includes(q) ?? false) ||
-          (typeById.get(ev.eventTypeId)?.typeName.toLowerCase().includes(q) ?? false) ||
-          (det?.licensePlate.toLowerCase().includes(q) ?? false)
+          typeNameLabel(typeNameOf(ev)).toLowerCase().includes(q) ||
+          (det ? getPlate(det).toLowerCase().includes(q) : false)
         );
       },
       time: (ev: TrafficEvent) => {
@@ -108,12 +116,12 @@ const EventLogTab: React.FC = () => {
         // To the end of the chosen minute, so "to 09:00" includes 09:00:45.
         return (fromMs === null || t >= fromMs) && (toMs === null || t < toMs + 60_000);
       },
-      camera: (ev: TrafficEvent) => !activeCamera || ev.cameraId === activeCamera,
+      camera: (ev: TrafficEvent) => activeCamera === null || ev.cameraId === activeCamera,
       severity: (ev: TrafficEvent) =>
-        severities.length === 0 || severities.includes(typeById.get(ev.eventTypeId)?.severity ?? 'low'),
-      case: (ev: TrafficEvent) => activeCase === 'all' || typeById.get(ev.eventTypeId)?.typeName === activeCase,
+        severities.length === 0 || severities.includes(getEventSeverity(ev)),
+      case: (ev: TrafficEvent) => activeCase === 'all' || typeNameOf(ev) === activeCase,
     };
-  }, [query, cameras, vehicleDetections, typeById, fromMs, toMs, activeCamera, severities, activeCase]);
+  }, [query, cameras, vehicleDetections, typeNameOf, getEventSeverity, getPlate, fromMs, toMs, activeCamera, severities, activeCase]);
 
   const applyAllBut = useCallback(
     (skip: keyof typeof tests | null) =>
@@ -130,25 +138,25 @@ const EventLogTab: React.FC = () => {
     const base = applyAllBut('case');
     const counts = new Map<CaseFilter, number>([['all', base.length]]);
     CASE_TYPES.forEach((name) =>
-      counts.set(name, base.filter((ev) => typeById.get(ev.eventTypeId)?.typeName === name).length),
+      counts.set(name, base.filter((ev) => typeNameOf(ev) === name).length),
     );
     return counts;
-  }, [applyAllBut, typeById]);
+  }, [applyAllBut, typeNameOf]);
 
   const severityCounts = useMemo(() => {
-    const c: Record<EventSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0 };
-    applyAllBut('severity').forEach((ev) => (c[typeById.get(ev.eventTypeId)?.severity ?? 'low'] += 1));
+    const c: Record<EventSeverity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    applyAllBut('severity').forEach((ev) => (c[getEventSeverity(ev)] += 1));
     return c;
-  }, [applyAllBut, typeById]);
+  }, [applyAllBut, getEventSeverity]);
 
   const anyActive =
-    query !== '' || activeCase !== 'all' || from !== '' || to !== '' || activeCamera !== '' || severities.length > 0;
+    query !== '' || activeCase !== 'all' || from !== '' || to !== '' || activeCamera !== null || severities.length > 0;
   const resetFilters = () => {
     setQuery('');
     setCaseFilter('all');
     setFrom('');
     setTo('');
-    setCameraId('');
+    setCameraId(null);
     setSeverities([]);
   };
   const toggleSeverity = (sev: EventSeverity) =>
@@ -172,7 +180,7 @@ const EventLogTab: React.FC = () => {
                   : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
               }`}
             >
-              {c === 'all' ? 'All' : c}
+              {c === 'all' ? 'All' : typeNameLabel(c)}
               <span
                 className={`rounded-full px-1.5 text-xs tabular-nums ${
                   active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
@@ -210,10 +218,12 @@ const EventLogTab: React.FC = () => {
         </label>
         <label className="text-sm text-slate-700">
           <span className="mb-1 block font-medium">Camera</span>
-          <select value={activeCamera} onChange={(e) => setCameraId(e.target.value)} className={`${inputClass} w-auto`}>
+          <select
+            value={activeCamera ?? ''}
+            onChange={(e) => setCameraId(e.target.value ? Number(e.target.value) : null)} className={`${inputClass} w-auto`}>
             <option value="">All cameras</option>
             {cameraOptions.map((c) => (
-              <option key={c.id} value={c.id}>
+              <option key={c.cameraId} value={c.cameraId}>
                 {c.cameraName}
               </option>
             ))}
@@ -283,25 +293,25 @@ const EventLogTab: React.FC = () => {
             </tr>
           ) : (
             visible.map((ev) => {
-              const cam = cameras.find((c) => c.id === ev.cameraId);
-              const loc = cameraLocations.find((l) => l.id === cam?.locationId);
-              const et = eventTypes.find((t) => t.id === ev.eventTypeId);
-              const det = vehicleDetections.find((d) => d.id === ev.detectionId);
+              const cam = cameras.find((c) => c.cameraId === ev.cameraId);
+              const loc = cameraLocations.find((l) => l.locationId === cam?.locationId);
+              const et = getEventType(ev);
+              const det = vehicleDetections.find((d) => d.detectionId === ev.detectionId);
               return (
                 <tr
-                  key={ev.id}
+                  key={ev.eventId}
                   onClick={() => {
-                    setSelectedId(ev.id);
+                    setSelectedId(ev.eventId);
                     openCameraDetails(ev.cameraId, ev.eventTime);
                   }}
-                  className={`cursor-pointer hover:bg-slate-50 ${selectedId === ev.id ? 'bg-navy-50' : ''}`}
+                  className={`cursor-pointer hover:bg-slate-50 ${selectedId === ev.eventId ? 'bg-navy-50' : ''}`}
                 >
                   <td className={`${tdClass} whitespace-nowrap tabular-nums`}>{formatDateTime(ev.eventTime)}</td>
                   <td className={tdClass}>
-                    <SeverityBadge severity={et?.severity ?? 'low'} />
+                    <SeverityBadge severity={getEventSeverity(ev)} />
                   </td>
                   <td className={`${tdClass} whitespace-nowrap font-medium text-slate-900`}>
-                    {et?.typeName ?? 'Unknown event type'}
+                    {et ? typeNameLabel(et.typeName) : 'Unknown event type'}
                   </td>
                   <td className={tdClass}>
                     <div className="whitespace-nowrap">{cam?.cameraName ?? ev.cameraId}</div>
@@ -311,7 +321,7 @@ const EventLogTab: React.FC = () => {
                   <td className={`${tdClass} whitespace-nowrap`}>
                     {det ? (
                       <div className="space-y-1">
-                        <Plate plate={det.licensePlate} />
+                        <Plate plate={getPlate(det)} />
                         <div className="text-slate-600">{det.detectedSpeed} km/h</div>
                       </div>
                     ) : (
@@ -334,25 +344,26 @@ const EventLogTab: React.FC = () => {
 /* ------------------------------------------------------------------ */
 
 const PlateRecognitionTab: React.FC = () => {
-  const { filteredDetections, cameras, vehicles, openCameraDetails, setEvidenceDetectionId } = useArsas();
+  const { filteredDetections, cameras, getVehicle, getPlate, openCameraDetails, setEvidenceDetectionId } =
+    useArsas();
   const [query, setQuery] = useState('');
   const [speedingOnly, setSpeedingOnly] = useState(false);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return filteredDetections.filter((det) => {
-      const cam = cameras.find((c) => c.id === det.cameraId);
-      if (speedingOnly && det.detectedSpeed <= (cam?.speedLimitKmh ?? 80)) return false;
+      const cam = cameras.find((c) => c.cameraId === det.cameraId);
+      if (speedingOnly && (det.detectedSpeed ?? 0) <= (cam?.speedLimitKmh ?? 80)) return false;
       if (!q) return true;
       return (
-        det.licensePlate.toLowerCase().includes(q) ||
-        det.brand.toLowerCase().includes(q) ||
-        det.model.toLowerCase().includes(q) ||
-        det.vehicleType.toLowerCase().includes(q) ||
+        getPlate(det).toLowerCase().includes(q) ||
+        (det.vehicleBrand ?? '').toLowerCase().includes(q) ||
+        (det.vehicleModel ?? '').toLowerCase().includes(q) ||
+        (det.vehicleType ?? '').toLowerCase().includes(q) ||
         (cam?.cameraName.toLowerCase().includes(q) ?? false)
       );
     });
-  }, [filteredDetections, cameras, query, speedingOnly]);
+  }, [filteredDetections, cameras, getPlate, query, speedingOnly]);
 
   return (
     <div className="space-y-4 p-6">
@@ -393,22 +404,20 @@ const PlateRecognitionTab: React.FC = () => {
             </tr>
           ) : (
             visible.map((det) => {
-              const cam = cameras.find((c) => c.id === det.cameraId);
+              const cam = cameras.find((c) => c.cameraId === det.cameraId);
               const limit = cam?.speedLimitKmh ?? 80;
-              const over = det.detectedSpeed - limit;
-              const registered = vehicles.find(
-                (v) => v.simulatedIdentifier.toUpperCase() === det.licensePlate.toUpperCase(),
-              );
+              const over = (det.detectedSpeed ?? 0) - limit;
+              const registered = getVehicle(det.vehicleId);
               return (
                 <tr
-                  key={det.id}
+                  key={det.detectionId}
                   onClick={() => openCameraDetails(det.cameraId, det.detectionTime)}
                   className="cursor-pointer hover:bg-slate-50"
                 >
                   <td className={`${tdClass} whitespace-nowrap`}>
-                    <Plate plate={det.licensePlate} />
+                    <Plate plate={getPlate(det)} />
                     {registered && (
-                      <div className="mt-1 text-xs text-slate-600" title={registered.notes}>
+                      <div className="mt-1 text-xs text-slate-600" title={registered.notes ?? undefined}>
                         In vehicle register
                       </div>
                     )}
@@ -417,27 +426,27 @@ const PlateRecognitionTab: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <span
                         className="h-3 w-3 shrink-0 rounded-full border border-slate-400"
-                        style={{ backgroundColor: getColorHex(det.color) }}
+                        style={{ backgroundColor: getColorHex(det.vehicleColor) }}
                         aria-hidden
                       />
                       <span className="font-medium text-slate-900">
-                        {det.brand} {det.model}
+                        {det.vehicleBrand} {det.vehicleModel}
                       </span>
                     </div>
                     <div className="text-slate-600">
-                      {det.vehicleType}, {det.color}
+                      {det.vehicleType ? typeNameLabel(det.vehicleType) : '—'}, {det.vehicleColor}
                     </div>
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
                     <span className={over > 0 ? 'font-semibold text-red-700' : 'text-slate-900'}>
-                      {det.detectedSpeed} km/h
+                      {det.detectedSpeed ?? '—'} km/h
                     </span>
                     <span className="text-slate-500"> / {limit}</span>
                     {over > 0 && <div className="text-sm text-red-700">{over} km/h over</div>}
                   </td>
-                  <td className={`${tdClass} whitespace-nowrap`}>{det.travelDirection}</td>
+                  <td className={`${tdClass} whitespace-nowrap`}>{formatTravelDirection(det)}</td>
                   <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
-                    {(det.confidence * 100).toFixed(1)}%
+                    {det.recognitionConfidence != null ? `${det.recognitionConfidence.toFixed(1)}%` : '—'}
                   </td>
                   <td className={`${tdClass} whitespace-nowrap`}>
                     <div>{cam?.cameraName ?? det.cameraId}</div>
@@ -449,7 +458,7 @@ const PlateRecognitionTab: React.FC = () => {
                       icon={<Eye className="h-4 w-4" />}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setEvidenceDetectionId(det.id);
+                        setEvidenceDetectionId(det.detectionId);
                       }}
                     >
                       View

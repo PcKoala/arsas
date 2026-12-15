@@ -6,28 +6,23 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import * as api from '../data/api';
 import {
-  EVENT_TYPE_IDS,
-  INITIAL_SEEK_MS,
-  ROLE_DESCRIPTIONS,
-  TIMELINE_END_MS,
-  TIMELINE_START_MS,
-  initialCameraLocations,
-  initialCameraMaintenance,
-  initialCameras,
-  initialEventTypes,
-  initialSimulatorSessions,
-  initialTrafficEvents,
-  initialVehicleDetections,
-  initialVehicleTypes,
-  initialVehicles,
-} from '../data/mockData';
-import { DEMO_ACCOUNTS } from '../config/demoAccounts';
+  cameraStatusToDb,
+  isSessionRunning,
+  maintenanceStatusToDb,
+  severityToUi,
+} from '../data/mappings';
+import { ROLE_DESCRIPTIONS, SIGNED_OUT_PROFILE, signOut } from '../auth/fakeAuth';
+import { INITIAL_SEEK_MS, TIMELINE_END_MS, TIMELINE_START_MS } from '../config/app';
 import {
   Camera,
   CameraLocation,
   CameraMaintenance,
   CameraStatus,
+  DetectionMedia,
+  EVENT_TYPE_NAMES,
+  EventSeverity,
   EventType,
   EventsTab,
   JAKARTA_AREAS,
@@ -45,7 +40,7 @@ import {
   VehicleDetection,
   VehicleType,
 } from '../types/arsas';
-import { formatTimeHms, toLocalIso } from '../utils/formatters';
+import { formatTimeHms, toWibIso } from '../utils/formatters';
 
 interface ArsasContextValue {
   // Auth & RBAC
@@ -54,7 +49,7 @@ interface ArsasContextValue {
   showIntro: boolean;
   dismissIntro: () => void;
   currentUser: UserProfile;
-  /** Signs in with a verified demo account profile; the profile decides the role. */
+  /** Signs in with a profile verified by src/auth/fakeAuth.ts; the profile decides the role. */
   login: (profile: UserProfile) => void;
   logout: () => void;
 
@@ -75,48 +70,58 @@ interface ArsasContextValue {
   isCameraPanelOpen: boolean;
   setCameraPanelOpen: (open: boolean) => void;
   /** Focus a camera and open its details panel. With a timestamp, playback jumps to it. */
-  openCameraDetails: (cameraId: string, timestampIso?: string) => void;
+  openCameraDetails: (cameraId: number, timestampIso?: string) => void;
 
-  // Master & operational data
+  // Data (DB-shaped, loaded through src/data/api.ts)
   cameraLocations: CameraLocation[];
   cameras: Camera[];
   vehicleTypes: VehicleType[];
   vehicles: Vehicle[];
   eventTypes: EventType[];
   vehicleDetections: VehicleDetection[];
+  detectionMedia: DetectionMedia[];
   trafficEvents: TrafficEvent[];
   simulatorSessions: SimulatorSession[];
   cameraMaintenance: CameraMaintenance[];
 
+  // Lookups
+  /** Plate of a detection: vehicles.simulated_identifier via vehicle_id. */
+  getPlate: (detection: VehicleDetection) => string;
+  getVehicle: (vehicleId: number | null) => Vehicle | undefined;
+  getEventType: (event: TrafficEvent) => EventType | undefined;
+  /** UI severity of an event's type ('info' if the type is unknown). */
+  getEventSeverity: (event: TrafficEvent) => EventSeverity;
+  getMediaForDetection: (detectionId: number) => DetectionMedia[];
+
   // Admin CRUD
-  addLocation: (loc: Omit<CameraLocation, 'id'>) => void;
+  addLocation: (loc: api.CameraLocationInput) => void;
   updateLocation: (loc: CameraLocation) => void;
-  deleteLocation: (id: string) => void;
+  deleteLocation: (id: number) => void;
 
-  addCamera: (cam: Omit<Camera, 'id'>) => void;
+  addCamera: (cam: api.CameraInput) => void;
   updateCamera: (cam: Camera) => void;
-  deleteCamera: (id: string) => void;
+  deleteCamera: (id: number) => void;
 
-  addVehicleType: (vt: Omit<VehicleType, 'id'>) => void;
+  addVehicleType: (vt: api.VehicleTypeInput) => void;
   updateVehicleType: (vt: VehicleType) => void;
-  deleteVehicleType: (id: string) => void;
+  deleteVehicleType: (id: number) => void;
 
-  addVehicle: (veh: Omit<Vehicle, 'id'>) => void;
+  addVehicle: (veh: api.VehicleInput) => void;
   updateVehicle: (veh: Vehicle) => void;
-  deleteVehicle: (id: string) => void;
+  deleteVehicle: (id: number) => void;
 
-  addEventType: (et: Omit<EventType, 'id'>) => void;
+  addEventType: (et: api.EventTypeInput) => void;
   updateEventType: (et: EventType) => void;
-  deleteEventType: (id: string) => void;
+  deleteEventType: (id: number) => void;
 
   // Operator & Admin Simulation / Maintenance
   activeSession: SimulatorSession | undefined;
   startSimulationSession: (sessionName: string) => void;
-  stopSimulationSession: (sessionId: string) => void;
+  stopSimulationSession: (sessionId: number) => void;
   injectSimulatedEvent: () => void;
-  updateCameraStatus: (cameraId: string, status: CameraStatus) => void;
-  addMaintenanceRecord: (record: Omit<CameraMaintenance, 'id'>) => void;
-  updateMaintenanceStatus: (id: string, status: MaintenanceStatus) => void;
+  updateCameraStatus: (cameraId: number, status: CameraStatus) => void;
+  addMaintenanceRecord: (record: api.MaintenanceInput) => void;
+  updateMaintenanceStatus: (id: number, status: MaintenanceStatus) => void;
 
   // Filters
   selectedAreas: JakartaArea[];
@@ -124,13 +129,13 @@ interface ArsasContextValue {
   selectAllAreas: () => void;
   clearAllAreas: () => void;
   /** Area of a camera, from its location. */
-  getCameraArea: (cameraId: string) => JakartaArea | undefined;
-  selectedCameraIds: string[];
-  selectedEventTypeIds: string[];
-  toggleCameraFilter: (id: string) => void;
+  getCameraArea: (cameraId: number) => JakartaArea | undefined;
+  selectedCameraIds: number[];
+  selectedEventTypeIds: number[];
+  toggleCameraFilter: (id: number) => void;
   selectAllCameras: () => void;
   clearAllCameras: () => void;
-  toggleEventTypeFilter: (id: string) => void;
+  toggleEventTypeFilter: (id: number) => void;
   selectAllEventTypes: () => void;
   clearAllEventTypes: () => void;
   resetAllFilters: () => void;
@@ -140,7 +145,7 @@ interface ArsasContextValue {
   filteredCameras: Camera[];
 
   // Focus Cam & Seek
-  focusedCameraId: string;
+  focusedCameraId: number;
   focusedCamera: Camera | undefined;
   seekTimeMs: number;
   setSeekTimeMs: (ms: number) => void;
@@ -149,18 +154,18 @@ interface ArsasContextValue {
   togglePlay: () => void;
   playbackSpeed: 1 | 2 | 4;
   setPlaybackSpeed: (speed: 1 | 2 | 4) => void;
-  focusCamera: (cameraId: string, jumpToLatestEvent?: boolean) => void;
-  jumpToEvent: (cameraId: string, timestampIso: string) => void;
+  focusCamera: (cameraId: number, jumpToLatestEvent?: boolean) => void;
+  jumpToEvent: (cameraId: number, timestampIso: string) => void;
 
   // Modals & Toasts
   isFullscreenModalOpen: boolean;
   setFullscreenModalOpen: (open: boolean) => void;
-  evidenceDetectionId: string | null;
-  setEvidenceDetectionId: (id: string | null) => void;
+  evidenceDetectionId: number | null;
+  setEvidenceDetectionId: (id: number | null) => void;
   toasts: ToastMessage[];
   addToast: (toast: Omit<ToastMessage, 'id'>) => void;
   dismissToast: (id: string) => void;
-  triggerSnapshot: (cameraId: string) => void;
+  triggerSnapshot: (cameraId: number) => void;
 }
 
 const ArsasContext = createContext<ArsasContextValue | undefined>(undefined);
@@ -180,54 +185,43 @@ function defaultSettingsTab(role: UserRole): SettingsTab {
   return role === 'Admin' ? 'cameras' : 'simulation';
 }
 
-function nextId(prefix: string, existingIds: string[]): string {
-  const maxNum = existingIds.reduce((max, id) => {
-    const match = id.match(/\d+$/);
-    const num = match ? parseInt(match[0], 10) : 0;
-    return num > max ? num : max;
-  }, 0);
-  return `${prefix}-${String(maxNum + 1).padStart(2, '0')}`;
-}
+const byTimeDesc = <T,>(get: (row: T) => string) => (a: T, b: T) =>
+  new Date(get(b)).getTime() - new Date(get(a)).getTime();
 
 export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [showIntro, setShowIntro] = useState(false);
   const dismissIntro = useCallback(() => setShowIntro(false), []);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(DEMO_ACCOUNTS[0].profile);
+  const [currentUser, setCurrentUser] = useState<UserProfile>(SIGNED_OUT_PROFILE);
   const [activeView, setActiveViewState] = useState<NavView>('overview');
   const [eventsTab, setEventsTab] = useState<EventsTab>('log');
   const [settingsTab, setSettingsTabState] = useState<SettingsTab>('cameras');
   const [isFiltersOpen, setFiltersOpen] = useState(false);
   const [isCameraPanelOpen, setCameraPanelOpen] = useState(false);
 
-  const [cameraLocations, setCameraLocations] = useState<CameraLocation[]>(initialCameraLocations);
-  const [cameras, setCameras] = useState<Camera[]>(initialCameras);
-  const [vehicleTypes, setVehicleTypes] = useState<VehicleType[]>(initialVehicleTypes);
-  const [vehicles, setVehicles] = useState<Vehicle[]>(initialVehicles);
-  const [eventTypes, setEventTypes] = useState<EventType[]>(initialEventTypes);
-  const [vehicleDetections, setVehicleDetections] =
-    useState<VehicleDetection[]>(initialVehicleDetections);
-  const [trafficEvents, setTrafficEvents] = useState<TrafficEvent[]>(initialTrafficEvents);
-  const [simulatorSessions, setSimulatorSessions] =
-    useState<SimulatorSession[]>(initialSimulatorSessions);
-  const [cameraMaintenance, setCameraMaintenance] =
-    useState<CameraMaintenance[]>(initialCameraMaintenance);
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [cameraLocations, setCameraLocations] = useState<CameraLocation[]>([]);
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [vehicleTypes, setVehicleTypes] = useState<VehicleType[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [eventTypes, setEventTypes] = useState<EventType[]>([]);
+  const [vehicleDetections, setVehicleDetections] = useState<VehicleDetection[]>([]);
+  const [detectionMedia, setDetectionMedia] = useState<DetectionMedia[]>([]);
+  const [trafficEvents, setTrafficEvents] = useState<TrafficEvent[]>([]);
+  const [simulatorSessions, setSimulatorSessions] = useState<SimulatorSession[]>([]);
+  const [cameraMaintenance, setCameraMaintenance] = useState<CameraMaintenance[]>([]);
 
   const [selectedAreas, setSelectedAreas] = useState<JakartaArea[]>([...JAKARTA_AREAS]);
-  const [selectedCameraIds, setSelectedCameraIds] = useState<string[]>(() =>
-    initialCameras.map((c) => c.id),
-  );
-  const [selectedEventTypeIds, setSelectedEventTypeIds] = useState<string[]>(() =>
-    initialEventTypes.map((et) => et.id),
-  );
+  const [selectedCameraIds, setSelectedCameraIds] = useState<number[]>([]);
+  const [selectedEventTypeIds, setSelectedEventTypeIds] = useState<number[]>([]);
 
-  const [focusedCameraId, setFocusedCameraId] = useState<string>(initialCameras[0].id);
+  const [focusedCameraId, setFocusedCameraId] = useState<number>(0);
   const [seekTimeMs, setSeekTimeMsState] = useState<number>(INITIAL_SEEK_MS);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<1 | 2 | 4>(1);
 
   const [isFullscreenModalOpen, setFullscreenModalOpen] = useState<boolean>(false);
-  const [evidenceDetectionId, setEvidenceDetectionId] = useState<string | null>(null);
+  const [evidenceDetectionId, setEvidenceDetectionId] = useState<number | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismissToast = useCallback((id: string) => {
@@ -244,6 +238,122 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [dismissToast],
   );
+
+  // ---------------------------------------------------------------------------
+  // Loading & refreshing through the data layer
+  // ---------------------------------------------------------------------------
+
+  const refresh = useMemo(
+    () => ({
+      locations: async () => setCameraLocations(await api.getCameraLocations()),
+      cameras: async () => setCameras(await api.getCameras()),
+      vehicleTypes: async () => setVehicleTypes(await api.getVehicleTypes()),
+      vehicles: async () => setVehicles(await api.getVehicles()),
+      eventTypes: async () => setEventTypes(await api.getEventTypes()),
+      detections: async () => setVehicleDetections(await api.getDetections()),
+      media: async () => setDetectionMedia(await api.getDetectionMedia()),
+      events: async () => setTrafficEvents(await api.getEvents()),
+      sessions: async () => setSimulatorSessions(await api.getSessions()),
+      maintenance: async () => setCameraMaintenance(await api.getMaintenance()),
+    }),
+    [],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [locs, cams, vts, vehs, ets, dets, media, evs, sessions, maint] = await Promise.all([
+        api.getCameraLocations(),
+        api.getCameras(),
+        api.getVehicleTypes(),
+        api.getVehicles(),
+        api.getEventTypes(),
+        api.getDetections(),
+        api.getDetectionMedia(),
+        api.getEvents(),
+        api.getSessions(),
+        api.getMaintenance(),
+      ]);
+      if (cancelled) return;
+      setCameraLocations(locs);
+      setCameras(cams);
+      setVehicleTypes(vts);
+      setVehicles(vehs);
+      setEventTypes(ets);
+      setVehicleDetections(dets);
+      setDetectionMedia(media);
+      setTrafficEvents(evs);
+      setSimulatorSessions(sessions);
+      setCameraMaintenance(maint);
+      setSelectedCameraIds(cams.map((c) => c.cameraId));
+      setSelectedEventTypeIds(ets.map((t) => t.eventTypeId));
+      setFocusedCameraId(cams[0]?.cameraId ?? 0);
+      setIsLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** Runs a data-layer call; a DataError becomes a warning toast. Returns false on failure. */
+  const run = useCallback(
+    async (failTitle: string, action: () => Promise<unknown>): Promise<boolean> => {
+      try {
+        await action();
+        return true;
+      } catch (err) {
+        addToast({
+          title: failTitle,
+          description: err instanceof Error ? err.message : String(err),
+          variant: 'warning',
+        });
+        return false;
+      }
+    },
+    [addToast],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Lookups
+  // ---------------------------------------------------------------------------
+
+  const vehicleById = useMemo(() => new Map(vehicles.map((v) => [v.vehicleId, v])), [vehicles]);
+  const eventTypeById = useMemo(() => new Map(eventTypes.map((t) => [t.eventTypeId, t])), [eventTypes]);
+  const eventTypeByName = useMemo(() => new Map(eventTypes.map((t) => [t.typeName, t])), [eventTypes]);
+  const mediaByDetection = useMemo(() => {
+    const map = new Map<number, DetectionMedia[]>();
+    detectionMedia.forEach((m) => map.set(m.detectionId, [...(map.get(m.detectionId) ?? []), m]));
+    return map;
+  }, [detectionMedia]);
+
+  const getVehicle = useCallback(
+    (vehicleId: number | null) => (vehicleId == null ? undefined : vehicleById.get(vehicleId)),
+    [vehicleById],
+  );
+  const getPlate = useCallback(
+    (det: VehicleDetection) => getVehicle(det.vehicleId)?.simulatedIdentifier ?? '—',
+    [getVehicle],
+  );
+  const getEventType = useCallback(
+    (ev: TrafficEvent) =>
+      (ev.eventTypeId != null ? eventTypeById.get(ev.eventTypeId) : undefined) ?? eventTypeByName.get(ev.eventType),
+    [eventTypeById, eventTypeByName],
+  );
+  const getEventSeverity = useCallback(
+    (ev: TrafficEvent): EventSeverity => {
+      const et = getEventType(ev);
+      return et ? severityToUi(et.severity) : 'info';
+    },
+    [getEventType],
+  );
+  const getMediaForDetection = useCallback(
+    (detectionId: number) => mediaByDetection.get(detectionId) ?? [],
+    [mediaByDetection],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Auth & navigation
+  // ---------------------------------------------------------------------------
 
   const login = useCallback(
     (profile: UserProfile) => {
@@ -263,6 +373,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const logout = useCallback(() => {
+    void signOut();
     setIsPlaying(false);
     setFiltersOpen(false);
     setCameraPanelOpen(false);
@@ -313,7 +424,10 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [currentUser.role, setActiveView],
   );
 
-  // Playback tick loop
+  // ---------------------------------------------------------------------------
+  // Playback
+  // ---------------------------------------------------------------------------
+
   useEffect(() => {
     if (!isPlaying) return;
     const interval = window.setInterval(() => {
@@ -339,22 +453,27 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setIsPlaying((prev) => !prev);
   }, []);
 
+  // ---------------------------------------------------------------------------
   // Derived filtered collections
+  // ---------------------------------------------------------------------------
+
   const isEventTypeFilterActive = selectedEventTypeIds.length < eventTypes.length;
 
   const cameraAreaById = useMemo(() => {
-    const areaByLocation = new Map(cameraLocations.map((l) => [l.id, l.area]));
-    return new Map(cameras.map((c) => [c.id, areaByLocation.get(c.locationId)]));
+    const areaByLocation = new Map(cameraLocations.map((l) => [l.locationId, l.area]));
+    return new Map(
+      cameras.map((c) => [c.cameraId, c.locationId != null ? areaByLocation.get(c.locationId) : undefined]),
+    );
   }, [cameras, cameraLocations]);
 
   const getCameraArea = useCallback(
-    (cameraId: string) => cameraAreaById.get(cameraId),
+    (cameraId: number) => cameraAreaById.get(cameraId),
     [cameraAreaById],
   );
 
   /** Cameras allowed by both the camera checklist and the area filter. */
   const allowedCameraIds = useMemo(() => {
-    const ids = new Set<string>();
+    const ids = new Set<number>();
     selectedCameraIds.forEach((id) => {
       const area = cameraAreaById.get(id);
       // Cameras whose location has no area are only hidden when an area filter is active.
@@ -368,39 +487,42 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const filteredEvents = useMemo(() => {
     return trafficEvents
       .filter(
-        (ev) => allowedCameraIds.has(ev.cameraId) && selectedEventTypeIds.includes(ev.eventTypeId),
+        (ev) =>
+          allowedCameraIds.has(ev.cameraId) &&
+          ev.eventTypeId != null &&
+          selectedEventTypeIds.includes(ev.eventTypeId),
       )
-      .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
+      .sort(byTimeDesc((e) => e.eventTime));
   }, [trafficEvents, allowedCameraIds, selectedEventTypeIds]);
 
   const filteredDetections = useMemo(() => {
     const allowedDetectionIds = new Set(
-      filteredEvents.map((e) => e.detectionId).filter((id): id is string => Boolean(id)),
+      filteredEvents.map((e) => e.detectionId).filter((id): id is number => id != null),
     );
     return vehicleDetections
       .filter((det) => {
         if (!allowedCameraIds.has(det.cameraId)) return false;
         if (isEventTypeFilterActive) {
-          return allowedDetectionIds.has(det.id);
+          return allowedDetectionIds.has(det.detectionId);
         }
         return true;
       })
-      .sort((a, b) => new Date(b.detectionTime).getTime() - new Date(a.detectionTime).getTime());
+      .sort(byTimeDesc((d) => d.detectionTime));
   }, [vehicleDetections, allowedCameraIds, isEventTypeFilterActive, filteredEvents]);
 
   const filteredCameras = useMemo(() => {
     const activeEventCamIds = new Set(filteredEvents.map((e) => e.cameraId));
     return cameras.filter((cam) => {
-      if (!allowedCameraIds.has(cam.id)) return false;
+      if (!allowedCameraIds.has(cam.cameraId)) return false;
       if (isEventTypeFilterActive) {
-        return activeEventCamIds.has(cam.id);
+        return activeEventCamIds.has(cam.cameraId);
       }
       return true;
     });
   }, [cameras, allowedCameraIds, isEventTypeFilterActive, filteredEvents]);
 
   const focusedCamera = useMemo(
-    () => cameras.find((c) => c.id === focusedCameraId) ?? cameras[0],
+    () => cameras.find((c) => c.cameraId === focusedCameraId) ?? cameras[0],
     [cameras, focusedCameraId],
   );
 
@@ -413,28 +535,28 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const selectAllAreas = useCallback(() => setSelectedAreas([...JAKARTA_AREAS]), []);
   const clearAllAreas = useCallback(() => setSelectedAreas([]), []);
 
-  const toggleCameraFilter = useCallback((id: string) => {
+  const toggleCameraFilter = useCallback((id: number) => {
     setSelectedCameraIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   }, []);
 
   const selectAllCameras = useCallback(() => {
-    setSelectedCameraIds(cameras.map((c) => c.id));
+    setSelectedCameraIds(cameras.map((c) => c.cameraId));
   }, [cameras]);
 
   const clearAllCameras = useCallback(() => {
     setSelectedCameraIds([]);
   }, []);
 
-  const toggleEventTypeFilter = useCallback((id: string) => {
+  const toggleEventTypeFilter = useCallback((id: number) => {
     setSelectedEventTypeIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   }, []);
 
   const selectAllEventTypes = useCallback(() => {
-    setSelectedEventTypeIds(eventTypes.map((et) => et.id));
+    setSelectedEventTypeIds(eventTypes.map((et) => et.eventTypeId));
   }, [eventTypes]);
 
   const clearAllEventTypes = useCallback(() => {
@@ -443,19 +565,19 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const resetAllFilters = useCallback(() => {
     setSelectedAreas([...JAKARTA_AREAS]);
-    setSelectedCameraIds(cameras.map((c) => c.id));
-    setSelectedEventTypeIds(eventTypes.map((et) => et.id));
+    setSelectedCameraIds(cameras.map((c) => c.cameraId));
+    setSelectedEventTypeIds(eventTypes.map((et) => et.eventTypeId));
   }, [cameras, eventTypes]);
 
   // Focus & Jump actions
   const focusCamera = useCallback(
-    (cameraId: string, jumpToLatestEvent = true) => {
+    (cameraId: number, jumpToLatestEvent = true) => {
       setFocusedCameraId(cameraId);
       if (jumpToLatestEvent) {
         const latestFiltered = filteredEvents.find((ev) => ev.cameraId === cameraId);
         const latestOverall = trafficEvents
           .filter((ev) => ev.cameraId === cameraId)
-          .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime())[0];
+          .sort(byTimeDesc((e) => e.eventTime))[0];
         const target = latestFiltered ?? latestOverall;
         if (target) {
           setSeekTimeMs(new Date(target.eventTime).getTime());
@@ -466,7 +588,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const jumpToEvent = useCallback(
-    (cameraId: string, timestampIso: string) => {
+    (cameraId: number, timestampIso: string) => {
       setFocusedCameraId(cameraId);
       setSeekTimeMs(new Date(timestampIso).getTime());
     },
@@ -474,7 +596,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const openCameraDetails = useCallback(
-    (cameraId: string, timestampIso?: string) => {
+    (cameraId: number, timestampIso?: string) => {
       if (timestampIso) {
         jumpToEvent(cameraId, timestampIso);
       } else {
@@ -487,81 +609,82 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const triggerSnapshot = useCallback(
-    (cameraId: string) => {
-      const cam = cameras.find((c) => c.id === cameraId);
+    (cameraId: number) => {
+      const cam = cameras.find((c) => c.cameraId === cameraId);
       const timeLabel = formatTimeHms(seekTimeMs).replace(/:/g, '');
-      const filename = `ARSAS_${cameraId}_${timeLabel}.png`;
+      const filename = `ARSAS_CAM${cameraId}_${timeLabel}.png`;
       addToast({
         title: 'Snapshot saved',
-        description: `${cam?.cameraName ?? cameraId} image saved as ${filename}`,
+        description: `${cam?.cameraName ?? `Camera ${cameraId}`} image saved as ${filename}`,
         variant: 'success',
       });
     },
     [cameras, seekTimeMs, addToast],
   );
 
-  // Admin CRUD: Locations
+  // ---------------------------------------------------------------------------
+  // Admin CRUD
+  // ---------------------------------------------------------------------------
+
   const addLocation = useCallback(
-    (loc: Omit<CameraLocation, 'id'>) => {
-      const id = nextId(
-        'LOC',
-        cameraLocations.map((l) => l.id),
-      );
-      setCameraLocations((prev) => [...prev, { ...loc, id }]);
-      addToast({ title: 'Location Added', description: loc.locationName, variant: 'success' });
+    (loc: api.CameraLocationInput) => {
+      void run('Could not add location', async () => {
+        await api.createCameraLocation(loc);
+        await refresh.locations();
+        addToast({ title: 'Location Added', description: loc.locationName, variant: 'success' });
+      });
     },
-    [cameraLocations, addToast],
+    [run, refresh, addToast],
   );
 
   const updateLocation = useCallback(
     (loc: CameraLocation) => {
-      setCameraLocations((prev) => prev.map((item) => (item.id === loc.id ? loc : item)));
-      addToast({ title: 'Location Updated', description: loc.locationName, variant: 'info' });
+      void run('Could not update location', async () => {
+        await api.updateCameraLocation(loc);
+        await refresh.locations();
+        addToast({ title: 'Location Updated', description: loc.locationName, variant: 'info' });
+      });
     },
-    [addToast],
+    [run, refresh, addToast],
   );
 
   const deleteLocation = useCallback(
-    (id: string) => {
-      const inUse = cameras.some((c) => c.locationId === id);
-      if (inUse) {
-        addToast({
-          title: 'Cannot Delete Location',
-          description: 'Reassign or remove cameras mounted at this location first.',
-          variant: 'warning',
-        });
-        return;
-      }
-      setCameraLocations((prev) => prev.filter((item) => item.id !== id));
-      addToast({ title: 'Location Removed', description: id, variant: 'info' });
+    (id: number) => {
+      const loc = cameraLocations.find((l) => l.locationId === id);
+      void run('Cannot Delete Location', async () => {
+        await api.deleteCameraLocation(id);
+        await refresh.locations();
+        addToast({ title: 'Location Removed', description: loc?.locationName, variant: 'info' });
+      });
     },
-    [cameras, addToast],
+    [cameraLocations, run, refresh, addToast],
   );
 
-  // Admin CRUD: Cameras
   const addCamera = useCallback(
-    (cam: Omit<Camera, 'id'>) => {
-      const id = nextId(
-        'CAM',
-        cameras.map((c) => c.id),
-      );
-      setCameras((prev) => [...prev, { ...cam, id }]);
-      setSelectedCameraIds((prev) => [...prev, id]);
-      addToast({ title: 'Camera Registered', description: cam.cameraName, variant: 'success' });
+    (cam: api.CameraInput) => {
+      void run('Could not register camera', async () => {
+        const created = await api.createCamera(cam);
+        await refresh.cameras();
+        setSelectedCameraIds((prev) => [...prev, created.cameraId]);
+        addToast({ title: 'Camera Registered', description: cam.cameraName, variant: 'success' });
+      });
     },
-    [cameras, addToast],
+    [run, refresh, addToast],
   );
 
   const updateCamera = useCallback(
     (cam: Camera) => {
-      setCameras((prev) => prev.map((item) => (item.id === cam.id ? cam : item)));
-      addToast({ title: 'Camera Updated', description: cam.cameraName, variant: 'info' });
+      void run('Could not update camera', async () => {
+        await api.updateCamera(cam);
+        await refresh.cameras();
+        addToast({ title: 'Camera Updated', description: cam.cameraName, variant: 'info' });
+      });
     },
-    [addToast],
+    [run, refresh, addToast],
   );
 
   const deleteCamera = useCallback(
-    (id: string) => {
+    (id: number) => {
       if (cameras.length <= 1) {
         addToast({
           title: 'Action Blocked',
@@ -570,173 +693,162 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         return;
       }
-      const remaining = cameras.filter((item) => item.id !== id);
-      setCameras(remaining);
-      setSelectedCameraIds((prev) => prev.filter((cid) => cid !== id));
-      if (focusedCameraId === id && remaining[0]) {
-        setFocusedCameraId(remaining[0].id);
-      }
-      addToast({ title: 'Camera Removed', description: id, variant: 'info' });
+      const cam = cameras.find((c) => c.cameraId === id);
+      void run('Could not remove camera', async () => {
+        await api.deleteCamera(id);
+        await Promise.all([refresh.cameras(), refresh.events(), refresh.detections(), refresh.media(), refresh.maintenance()]);
+        setSelectedCameraIds((prev) => prev.filter((cid) => cid !== id));
+        const remaining = cameras.filter((c) => c.cameraId !== id);
+        if (focusedCameraId === id && remaining[0]) {
+          setFocusedCameraId(remaining[0].cameraId);
+        }
+        addToast({ title: 'Camera Removed', description: cam?.cameraName, variant: 'info' });
+      });
     },
-    [cameras, focusedCameraId, addToast],
+    [cameras, focusedCameraId, run, refresh, addToast],
   );
 
-  // Admin CRUD: Vehicle Types
   const addVehicleType = useCallback(
-    (vt: Omit<VehicleType, 'id'>) => {
-      const id = nextId(
-        'VT',
-        vehicleTypes.map((v) => v.id),
-      );
-      setVehicleTypes((prev) => [...prev, { ...vt, id }]);
-      addToast({ title: 'Vehicle Type Added', description: vt.typeName, variant: 'success' });
+    (vt: api.VehicleTypeInput) => {
+      void run('Could not add vehicle type', async () => {
+        await api.createVehicleType(vt);
+        await refresh.vehicleTypes();
+        addToast({ title: 'Vehicle Type Added', description: vt.typeName, variant: 'success' });
+      });
     },
-    [vehicleTypes, addToast],
+    [run, refresh, addToast],
   );
 
   const updateVehicleType = useCallback(
     (vt: VehicleType) => {
-      setVehicleTypes((prev) => prev.map((item) => (item.id === vt.id ? vt : item)));
-      addToast({ title: 'Vehicle Type Updated', description: vt.typeName, variant: 'info' });
+      void run('Could not update vehicle type', async () => {
+        await api.updateVehicleType(vt);
+        await refresh.vehicleTypes();
+        addToast({ title: 'Vehicle Type Updated', description: vt.typeName, variant: 'info' });
+      });
     },
-    [addToast],
+    [run, refresh, addToast],
   );
 
   const deleteVehicleType = useCallback(
-    (id: string) => {
-      const inUse = vehicles.some((v) => v.vehicleTypeId === id);
-      if (inUse) {
-        addToast({
-          title: 'Cannot Delete Vehicle Type',
-          description: 'One or more registered vehicles reference this classification.',
-          variant: 'warning',
-        });
-        return;
-      }
-      setVehicleTypes((prev) => prev.filter((item) => item.id !== id));
-      addToast({ title: 'Vehicle Type Removed', description: id, variant: 'info' });
-    },
-    [vehicles, addToast],
-  );
-
-  // Admin CRUD: Vehicles
-  const addVehicle = useCallback(
-    (veh: Omit<Vehicle, 'id'>) => {
-      const id = nextId(
-        'VEH',
-        vehicles.map((v) => v.id),
-      );
-      setVehicles((prev) => [{ ...veh, id }, ...prev]);
-      addToast({
-        title: 'Vehicle Registered',
-        description: `${veh.simulatedIdentifier} (${veh.brand} ${veh.model})`,
-        variant: 'success',
+    (id: number) => {
+      const vt = vehicleTypes.find((t) => t.vehicleTypeId === id);
+      void run('Cannot Delete Vehicle Type', async () => {
+        await api.deleteVehicleType(id);
+        await refresh.vehicleTypes();
+        addToast({ title: 'Vehicle Type Removed', description: vt?.typeName, variant: 'info' });
       });
     },
-    [vehicles, addToast],
+    [vehicleTypes, run, refresh, addToast],
+  );
+
+  const addVehicle = useCallback(
+    (veh: api.VehicleInput) => {
+      void run('Could not register vehicle', async () => {
+        await api.createVehicle(veh);
+        await refresh.vehicles();
+        addToast({
+          title: 'Vehicle Registered',
+          description: `${veh.simulatedIdentifier} (${veh.vehicleBrand ?? ''} ${veh.vehicleModel ?? ''})`.trim(),
+          variant: 'success',
+        });
+      });
+    },
+    [run, refresh, addToast],
   );
 
   const updateVehicle = useCallback(
     (veh: Vehicle) => {
-      setVehicles((prev) => prev.map((item) => (item.id === veh.id ? veh : item)));
-      addToast({
-        title: 'Vehicle Updated',
-        description: veh.simulatedIdentifier,
-        variant: 'info',
+      void run('Could not update vehicle', async () => {
+        await api.updateVehicle(veh);
+        await refresh.vehicles();
+        addToast({ title: 'Vehicle Updated', description: veh.simulatedIdentifier, variant: 'info' });
       });
     },
-    [addToast],
+    [run, refresh, addToast],
   );
 
   const deleteVehicle = useCallback(
-    (id: string) => {
-      setVehicles((prev) => prev.filter((item) => item.id !== id));
-      addToast({ title: 'Vehicle Removed', description: id, variant: 'info' });
+    (id: number) => {
+      const veh = vehicles.find((v) => v.vehicleId === id);
+      void run('Cannot Delete Vehicle', async () => {
+        await api.deleteVehicle(id);
+        await refresh.vehicles();
+        addToast({ title: 'Vehicle Removed', description: veh?.simulatedIdentifier, variant: 'info' });
+      });
     },
-    [addToast],
+    [vehicles, run, refresh, addToast],
   );
 
-  // Admin CRUD: Event Types
   const addEventType = useCallback(
-    (et: Omit<EventType, 'id'>) => {
-      const id = nextId(
-        'EVT',
-        eventTypes.map((e) => e.id),
-      );
-      setEventTypes((prev) => [...prev, { ...et, id }]);
-      setSelectedEventTypeIds((prev) => [...prev, id]);
-      addToast({ title: 'Event Type Created', description: et.typeName, variant: 'success' });
+    (et: api.EventTypeInput) => {
+      void run('Could not create event type', async () => {
+        const created = await api.createEventType(et);
+        await refresh.eventTypes();
+        setSelectedEventTypeIds((prev) => [...prev, created.eventTypeId]);
+        addToast({ title: 'Event Type Created', description: et.typeName, variant: 'success' });
+      });
     },
-    [eventTypes, addToast],
+    [run, refresh, addToast],
   );
 
   const updateEventType = useCallback(
     (et: EventType) => {
-      setEventTypes((prev) => prev.map((item) => (item.id === et.id ? et : item)));
-      addToast({ title: 'Event Type Updated', description: et.typeName, variant: 'info' });
+      void run('Could not update event type', async () => {
+        await api.updateEventType(et);
+        await Promise.all([refresh.eventTypes(), refresh.events()]);
+        addToast({ title: 'Event Type Updated', description: et.typeName, variant: 'info' });
+      });
     },
-    [addToast],
+    [run, refresh, addToast],
   );
 
   const deleteEventType = useCallback(
-    (id: string) => {
-      setEventTypes((prev) => prev.filter((item) => item.id !== id));
-      setSelectedEventTypeIds((prev) => prev.filter((eid) => eid !== id));
-      addToast({ title: 'Event Type Removed', description: id, variant: 'info' });
+    (id: number) => {
+      const et = eventTypes.find((t) => t.eventTypeId === id);
+      void run('Cannot Delete Event Type', async () => {
+        await api.deleteEventType(id);
+        await refresh.eventTypes();
+        setSelectedEventTypeIds((prev) => prev.filter((eid) => eid !== id));
+        addToast({ title: 'Event Type Removed', description: et?.typeName, variant: 'info' });
+      });
     },
-    [addToast],
+    [eventTypes, run, refresh, addToast],
   );
 
-  // Simulation & Maintenance actions
+  // ---------------------------------------------------------------------------
+  // Simulation & Maintenance
+  // ---------------------------------------------------------------------------
+
   const activeSession = useMemo(
-    () => simulatorSessions.find((s) => s.status === 'active'),
+    () => simulatorSessions.find((s) => isSessionRunning(s.sessionStatus)),
     [simulatorSessions],
   );
 
   const startSimulationSession = useCallback(
     (sessionName: string) => {
-      const nowIso = toLocalIso(seekTimeMs);
-      const id = nextId(
-        'SES',
-        simulatorSessions.map((s) => s.id),
-      );
-      const trimmed = sessionName.trim() || `Simulation #${id.replace('SES-', '')}`;
-      setSimulatorSessions((prev) => [
-        {
-          id,
-          sessionName: trimmed,
-          startTime: nowIso,
-          endTime: null,
-          status: 'active',
-        },
-        ...prev.map((s) =>
-          s.status === 'active' ? { ...s, status: 'stopped' as const, endTime: nowIso } : s,
-        ),
-      ]);
-      addToast({
-        title: 'Simulation Session Started',
-        description: trimmed,
-        variant: 'success',
+      void run('Could not start simulation', async () => {
+        const session = await api.startSession(sessionName, toWibIso(seekTimeMs));
+        await refresh.sessions();
+        addToast({ title: 'Simulation Session Started', description: session.sessionName, variant: 'success' });
       });
     },
-    [seekTimeMs, simulatorSessions, addToast],
+    [seekTimeMs, run, refresh, addToast],
   );
 
   const stopSimulationSession = useCallback(
-    (sessionId: string) => {
-      const nowIso = toLocalIso(seekTimeMs);
-      setSimulatorSessions((prev) =>
-        prev.map((s) =>
-          s.id === sessionId ? { ...s, status: 'stopped', endTime: nowIso } : s,
-        ),
-      );
-      addToast({
-        title: 'Simulation Session Stopped',
-        description: 'Feed generator paused; telemetry log retained.',
-        variant: 'warning',
+    (sessionId: number) => {
+      void run('Could not stop simulation', async () => {
+        await api.stopSession(sessionId, toWibIso(seekTimeMs));
+        await refresh.sessions();
+        addToast({
+          title: 'Simulation Session Stopped',
+          description: 'Feed generator paused; telemetry log retained.',
+          variant: 'warning',
+        });
       });
     },
-    [seekTimeMs, addToast],
+    [seekTimeMs, run, refresh, addToast],
   );
 
   const injectSimulatedEvent = useCallback(() => {
@@ -748,169 +860,96 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
       return;
     }
-    const onlineCams = cameras.filter((c) => c.status === 'online');
+    const onlineCams = cameras.filter((c) => c.cameraStatus === 'ACTIVE');
     const targetCam = onlineCams[Math.floor(Math.random() * onlineCams.length)] ?? cameras[0];
-    if (!targetCam) return;
-
     const sampleVehicle = vehicles[Math.floor(Math.random() * vehicles.length)];
-    const sampleType =
-      vehicleTypes.find((vt) => vt.id === sampleVehicle?.vehicleTypeId)?.typeName ?? 'Car';
+    if (!targetCam || !sampleVehicle) return;
+
+    const limit = targetCam.speedLimitKmh ?? 60;
     const isOverspeed = Math.random() > 0.35;
     const speed = isOverspeed
-      ? targetCam.speedLimitKmh + Math.floor(12 + Math.random() * 28)
-      : Math.max(25, targetCam.speedLimitKmh - Math.floor(4 + Math.random() * 14));
+      ? limit + Math.floor(12 + Math.random() * 28)
+      : Math.max(25, limit - Math.floor(4 + Math.random() * 14));
 
     const eventTimeMs = Math.min(
       TIMELINE_END_MS - 60_000,
       Math.max(TIMELINE_START_MS + 60_000, seekTimeMs + 15_000),
     );
-    const isoTime = toLocalIso(eventTimeMs);
-    const detId = nextId(
-      'DET',
-      vehicleDetections.map((d) => d.id),
-    );
-    const evId = nextId(
-      'EV',
-      trafficEvents.map((e) => e.id),
-    );
+    const plate = sampleVehicle.simulatedIdentifier;
 
-    const plate = sampleVehicle?.simulatedIdentifier ?? 'B 1001 SIM';
-    const newDetection: VehicleDetection = {
-      id: detId,
-      cameraId: targetCam.id,
-      licensePlate: plate,
-      vehicleType: sampleType,
-      brand: sampleVehicle?.brand ?? 'Toyota',
-      model: sampleVehicle?.model ?? 'Avanza',
-      color: sampleVehicle?.color ?? 'Black',
-      detectionTime: isoTime,
-      travelDirection: Math.random() > 0.5 ? 'Northbound' : 'Southbound',
-      detectedSpeed: speed,
-      confidence: 0.94 + Math.random() * 0.055,
-      evidenceReference: `EVD_SIM_${detId}_${targetCam.id}.jpg`,
-      sessionId: activeSession.id,
-    };
-
-    const overspeedType =
-      eventTypes.find((et) => et.id === EVENT_TYPE_IDS.speeding) ?? eventTypes[0];
-    const normalType =
-      eventTypes.find((et) => et.id === EVENT_TYPE_IDS.vehiclePassed) ?? eventTypes[0];
-    if (!overspeedType || !normalType) return;
-    const chosenType = isOverspeed ? overspeedType : normalType;
-
-    const newEvent: TrafficEvent = {
-      id: evId,
-      detectionId: detId,
-      cameraId: targetCam.id,
-      eventTypeId: chosenType.id,
-      description: isOverspeed
-        ? `(Simulated) ${plate} recorded at ${speed} km/h in a ${targetCam.speedLimitKmh} km/h zone.`
-        : `(Simulated) ${plate} passed ${targetCam.cameraName} at ${speed} km/h.`,
-      eventTime: isoTime,
-    };
-
-    setVehicleDetections((prev) => [newDetection, ...prev]);
-    setTrafficEvents((prev) => [newEvent, ...prev]);
-    setFocusedCameraId(targetCam.id);
-    setSeekTimeMs(eventTimeMs);
-
-    addToast({
-      title: isOverspeed ? 'Simulated speeding event added' : 'Simulated vehicle added',
-      description: `${plate} • ${speed} km/h @ ${targetCam.cameraName}`,
-      variant: isOverspeed ? 'warning' : 'info',
+    void run('Could not add simulated vehicle', async () => {
+      await api.recordSimulatedDetection({
+        cameraId: targetCam.cameraId,
+        vehicleId: sampleVehicle.vehicleId,
+        sessionId: activeSession.sessionId,
+        detectionTime: toWibIso(eventTimeMs),
+        detectedSpeed: speed,
+        travelDirection: Math.random() > 0.5 ? 'Northbound' : 'Southbound',
+        recognitionConfidence: Math.round((94 + Math.random() * 5.5) * 100) / 100,
+        eventTypeName: isOverspeed ? EVENT_TYPE_NAMES.speeding : EVENT_TYPE_NAMES.vehicleDetected,
+        eventDescription: isOverspeed
+          ? `(Simulated) ${plate} recorded at ${speed} km/h in a ${limit} km/h zone.`
+          : `(Simulated) ${plate} passed ${targetCam.cameraName} at ${speed} km/h.`,
+      });
+      await Promise.all([refresh.detections(), refresh.media(), refresh.events()]);
+      setFocusedCameraId(targetCam.cameraId);
+      setSeekTimeMs(eventTimeMs);
+      addToast({
+        title: isOverspeed ? 'Simulated speeding event added' : 'Simulated vehicle added',
+        description: `${plate} • ${speed} km/h @ ${targetCam.cameraName}`,
+        variant: isOverspeed ? 'warning' : 'info',
+      });
     });
-  }, [
-    activeSession,
-    cameras,
-    vehicles,
-    vehicleTypes,
-    seekTimeMs,
-    vehicleDetections,
-    trafficEvents,
-    eventTypes,
-    setSeekTimeMs,
-    addToast,
-  ]);
+  }, [activeSession, cameras, vehicles, seekTimeMs, run, refresh, setSeekTimeMs, addToast]);
 
   const updateCameraStatus = useCallback(
-    (cameraId: string, status: CameraStatus) => {
-      const target = cameras.find((c) => c.id === cameraId);
-      setCameras((prev) => prev.map((c) => (c.id === cameraId ? { ...c, status } : c)));
-
-      if (status === 'offline' && target) {
-        const offlineType = eventTypes.find((et) => et.id === EVENT_TYPE_IDS.cameraOffline);
-        if (offlineType) {
-          const evId = nextId(
-            'EV',
-            trafficEvents.map((e) => e.id),
-          );
-          const isoTime = toLocalIso(seekTimeMs);
-          setTrafficEvents((prev) => [
-            {
-              id: evId,
-              detectionId: null,
-              cameraId,
-              eventTypeId: offlineType.id,
-              description: `${target.cameraName} was marked offline by staff.`,
-              eventTime: isoTime,
-            },
-            ...prev,
-          ]);
-        }
-      }
-
-      addToast({
-        title: `Camera Status: ${status.toUpperCase()}`,
-        description: `${target?.cameraName ?? cameraId} updated across all views.`,
-        variant: status === 'online' ? 'success' : status === 'maintenance' ? 'warning' : 'error',
+    (cameraId: number, status: CameraStatus) => {
+      const target = cameras.find((c) => c.cameraId === cameraId);
+      void run('Could not change camera status', async () => {
+        await api.setCameraStatus(cameraId, cameraStatusToDb(status), {
+          at: toWibIso(seekTimeMs),
+          notes: 'Changed by staff',
+        });
+        await Promise.all([refresh.cameras(), refresh.events()]);
+        addToast({
+          title: `Camera Status: ${status.toUpperCase()}`,
+          description: `${target?.cameraName ?? `Camera ${cameraId}`} updated across all views.`,
+          variant: status === 'online' ? 'success' : status === 'maintenance' ? 'warning' : 'error',
+        });
       });
     },
-    [cameras, eventTypes, trafficEvents, seekTimeMs, addToast],
+    [cameras, seekTimeMs, run, refresh, addToast],
   );
 
   const addMaintenanceRecord = useCallback(
-    (record: Omit<CameraMaintenance, 'id'>) => {
-      const id = nextId(
-        'MNT',
-        cameraMaintenance.map((m) => m.id),
-      );
-      setCameraMaintenance((prev) => [{ ...record, id }, ...prev]);
-      if (record.status === 'In Progress') {
-        setCameras((prev) =>
-          prev.map((c) => (c.id === record.cameraId ? { ...c, status: 'maintenance' } : c)),
-        );
-      }
-      addToast({
-        title: 'Maintenance Logged',
-        description: `${record.maintenanceType} scheduled for ${record.cameraId}`,
-        variant: 'success',
+    (record: api.MaintenanceInput) => {
+      const cam = cameras.find((c) => c.cameraId === record.cameraId);
+      void run('Could not log maintenance', async () => {
+        await api.addMaintenance(record, toWibIso(seekTimeMs));
+        await Promise.all([refresh.maintenance(), refresh.cameras()]);
+        addToast({
+          title: 'Maintenance Logged',
+          description: `${record.maintenanceType} scheduled for ${cam?.cameraName ?? `camera ${record.cameraId}`}`,
+          variant: 'success',
+        });
       });
     },
-    [cameraMaintenance, addToast],
+    [cameras, seekTimeMs, run, refresh, addToast],
   );
 
   const updateMaintenanceStatus = useCallback(
-    (id: string, status: MaintenanceStatus) => {
-      const target = cameraMaintenance.find((m) => m.id === id);
-      setCameraMaintenance((prev) => prev.map((m) => (m.id === id ? { ...m, status } : m)));
-      if (target) {
-        if (status === 'In Progress') {
-          setCameras((prev) =>
-            prev.map((c) => (c.id === target.cameraId ? { ...c, status: 'maintenance' } : c)),
-          );
-        } else if (status === 'Completed') {
-          setCameras((prev) =>
-            prev.map((c) => (c.id === target.cameraId ? { ...c, status: 'online' } : c)),
-          );
-        }
-      }
-      addToast({
-        title: 'Maintenance Status Updated',
-        description: `${id} -> ${status}`,
-        variant: 'info',
+    (id: number, status: MaintenanceStatus) => {
+      void run('Could not update maintenance', async () => {
+        await api.updateMaintenanceStatus(id, maintenanceStatusToDb(status), toWibIso(seekTimeMs));
+        await Promise.all([refresh.maintenance(), refresh.cameras()]);
+        addToast({
+          title: 'Maintenance Status Updated',
+          description: `#${id} -> ${status}`,
+          variant: 'info',
+        });
       });
     },
-    [cameraMaintenance, addToast],
+    [seekTimeMs, run, refresh, addToast],
   );
 
   const value: ArsasContextValue = {
@@ -939,9 +978,15 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     vehicles,
     eventTypes,
     vehicleDetections,
+    detectionMedia,
     trafficEvents,
     simulatorSessions,
     cameraMaintenance,
+    getPlate,
+    getVehicle,
+    getEventType,
+    getEventSeverity,
+    getMediaForDetection,
     addLocation,
     updateLocation,
     deleteLocation,
@@ -1002,6 +1047,9 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     dismissToast,
     triggerSnapshot,
   };
+
+  // The mock data layer answers within a tick; render nothing until the first load is in.
+  if (!isLoaded) return null;
 
   return <ArsasContext.Provider value={value}>{children}</ArsasContext.Provider>;
 };

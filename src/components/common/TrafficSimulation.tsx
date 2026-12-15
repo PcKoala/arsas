@@ -5,7 +5,8 @@ import { SignalState, createEngine } from '../../simulation/engine';
 
 interface TrafficSimulationProps {
   /** Seeds the scene so each camera has its own traffic. */
-  cameraId: string;
+  /** Seeds the scene's random layout and traffic. */
+  seed: string;
   speedLimitKmh: number;
   locationType?: LocationType;
   /** Cards animate at 30 fps to keep the grid light. */
@@ -26,7 +27,7 @@ const LABEL_CSS_PX = { card: 10, focus: 12, fullscreen: 13 } as const;
  * and the browser tab is visible.
  */
 export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
-  cameraId,
+  seed,
   speedLimitKmh,
   locationType,
   size,
@@ -42,7 +43,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
-    const scene = createEngine(cameraId, speedLimitKmh, locationType);
+    const scene = createEngine(seed, speedLimitKmh, locationType);
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const frameInterval = size === 'card' ? 1000 / 30 : 0;
 
@@ -149,7 +150,7 @@ export const TrafficSimulation: React.FC<TrafficSimulationProps> = ({
       cancelAnimationFrame(frame);
       window.clearInterval(stillTimer);
     };
-  }, [cameraId, speedLimitKmh, locationType, size]);
+  }, [seed, speedLimitKmh, locationType, size]);
 
   return (
     <canvas ref={canvasRef} role="img" aria-label={label} className="block h-full w-full" data-testid="traffic-simulation" />

@@ -2,8 +2,12 @@ import { CameraStatus, EventSeverity } from '../types/arsas';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** All times are shown in WIB (UTC+7), whatever the browser's time zone. */
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/** A Date whose UTC fields read as WIB wall-clock time. Use the getUTC* methods on it. */
 function toDate(isoOrMs: string | number): Date {
-  return new Date(isoOrMs);
+  return new Date(new Date(isoOrMs).getTime() + WIB_OFFSET_MS);
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -11,13 +15,13 @@ const pad = (n: number) => String(n).padStart(2, '0');
 /** 08:04:18 */
 export function formatTimeHms(isoOrMs: string | number): string {
   const d = toDate(isoOrMs);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
 /** 10 Dec 2026 */
 export function formatDate(isoOrMs: string | number): string {
   const d = toDate(isoOrMs);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
 /** 10 Dec 2026, 08:04:18 */
@@ -26,25 +30,34 @@ export function formatDateTime(isoOrMs: string | number): string {
 }
 
 /**
- * Local timestamp without timezone suffix ("2026-12-10T08:04:18"), the same format as the
- * seed data. Do not use toISOString() for this: it converts to UTC and shifts the time.
+ * WIB timestamp with offset ("2026-12-10T08:04:18+07:00"), the format of the seed data and
+ * of timestamptz values. Do not use toISOString() for this: it gives UTC.
  */
-export function toLocalIso(ms: number): string {
-  const d = new Date(ms);
+export function toWibIso(ms: number): string {
+  const d = toDate(ms);
   return (
-    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
-    `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}` +
+    `T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}+07:00`
   );
 }
 
-/** Same calendar day in local time. */
+/** Travel direction as shown in the UI, e.g. "Northbound (wrong way)". */
+export function formatTravelDirection(det: {
+  travelDirection: string | null;
+  additionalData: Record<string, unknown>;
+}): string {
+  const dir = det.travelDirection ?? '—';
+  return det.additionalData.wrongWay === true ? `${dir} (wrong way)` : dir;
+}
+
+/** Same calendar day in WIB. */
 export function isSameDay(a: string | number, b: string | number): boolean {
   const da = toDate(a);
   const db = toDate(b);
   return (
-    da.getFullYear() === db.getFullYear() &&
-    da.getMonth() === db.getMonth() &&
-    da.getDate() === db.getDate()
+    da.getUTCFullYear() === db.getUTCFullYear() &&
+    da.getUTCMonth() === db.getUTCMonth() &&
+    da.getUTCDate() === db.getUTCDate()
   );
 }
 
@@ -104,9 +117,17 @@ export interface SeverityStyle {
   needsAction: boolean;
 }
 
-/** Event severity: red for critical/high, amber for medium, neutral grey for low. */
+/** Event severity: red for critical/high, amber for medium, neutral grey for low and info. */
 export function getSeverityStyles(severity: EventSeverity): SeverityStyle {
   switch (severity) {
+    case 'info':
+      return {
+        label: 'Info',
+        dotClass: 'bg-slate-400',
+        badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+        markerBg: '#94a3b8',
+        needsAction: false,
+      };
     case 'low':
       return {
         label: 'Low',
@@ -143,8 +164,8 @@ export function getSeverityStyles(severity: EventSeverity): SeverityStyle {
 }
 
 /** Swatch colour for a vehicle colour name (used for the small colour dot only). */
-export function getColorHex(colorName: string): string {
-  const lower = colorName.toLowerCase();
+export function getColorHex(colorName: string | null): string {
+  const lower = (colorName ?? '').toLowerCase();
   if (lower.includes('black') || lower.includes('charcoal')) return '#1e293b';
   if (lower.includes('white')) return '#ffffff';
   if (lower.includes('silver') || lower.includes('gray') || lower.includes('grey') || lower.includes('slate'))

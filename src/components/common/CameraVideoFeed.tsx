@@ -6,6 +6,7 @@ import { sceneKindFor } from '../../simulation/shared';
 import type { SignalState } from '../../simulation/engine';
 import { isAllowedStreamUrl, isHlsUrl } from '../../utils/video';
 import { TrafficSimulation } from './TrafficSimulation';
+import { cameraStatusToUi } from '../../data/mappings';
 
 type FeedSize = 'card' | 'focus' | 'fullscreen';
 
@@ -18,6 +19,12 @@ interface CameraVideoFeedProps {
 
 /** A live stream that has not produced a picture after this long counts as unavailable. */
 const STREAM_TIMEOUT_MS = 15_000;
+
+/** Used by the simulated scene when the camera has no speed_limit_kmh. */
+const DEFAULT_SPEED_LIMIT_KMH = 60;
+
+/** Seed for the simulated scene; the same string as before numeric ids, so scenes look the same. */
+const simulationSeed = (cameraId: number) => `CAM-${String(cameraId).padStart(2, '0')}`;
 
 /**
  * Camera picture.
@@ -32,9 +39,9 @@ export const CameraVideoFeed: React.FC<CameraVideoFeedProps> = ({ camera, locati
   const isLarge = size !== 'card';
 
   let content: React.ReactNode;
-  if (camera.status === 'offline') {
+  if (cameraStatusToUi(camera.cameraStatus) === 'offline') {
     content = <Message title="Feed unavailable" text="The camera is offline." />;
-  } else if (camera.status === 'maintenance') {
+  } else if (cameraStatusToUi(camera.cameraStatus) === 'maintenance') {
     content = <Message title="Camera under maintenance" text="Video will return when the work is finished." />;
   } else if (streamUrl) {
     content = (
@@ -113,8 +120,8 @@ const PerspectiveFeed: React.FC<{
   return (
     <>
       <TrafficSimulation
-        cameraId={camera.id}
-        speedLimitKmh={camera.speedLimitKmh}
+        seed={simulationSeed(camera.cameraId)}
+        speedLimitKmh={camera.speedLimitKmh ?? DEFAULT_SPEED_LIMIT_KMH}
         locationType={location?.locationType}
         size={size}
         onFrame={onFrame}
@@ -122,7 +129,7 @@ const PerspectiveFeed: React.FC<{
       />
       <div className="pointer-events-none absolute top-2 right-2 left-2 flex items-start justify-between gap-2">
         <div className={`${chip} min-w-0 max-w-[60%] leading-snug`}>
-          <div className="font-semibold">{camera.id}</div>
+          <div className="truncate font-semibold">{camera.cameraName}</div>
           {location && <div className="truncate">{location.locationName}</div>}
         </div>
         <span ref={timeRef} className={`${chip} shrink-0 tabular-nums`}>
@@ -140,7 +147,7 @@ const PerspectiveFeed: React.FC<{
               <span className="text-slate-300">·</span>
             </>
           )}
-          <span>Limit {camera.speedLimitKmh} km/h</span>
+          <span>Limit {camera.speedLimitKmh ?? '—'} km/h</span>
         </span>
         <span className={`${chip} font-medium`}>Simulation</span>
       </div>

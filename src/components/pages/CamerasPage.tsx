@@ -5,6 +5,7 @@ import { CameraVideoFeed } from '../common/CameraVideoFeed';
 import { FiltersButton } from '../panels/FiltersPanel';
 import { PlaybackBar } from '../panels/PlaybackBar';
 import { Button, Card, EmptyState, PageHeader, StatusBadge } from '../ui';
+import { cameraStatusToUi } from '../../data/mappings';
 
 type Columns = 'auto' | '2' | '3';
 
@@ -84,14 +85,14 @@ export const CamerasPage: React.FC = () => {
         ) : (
           <div className={`grid gap-4 ${COLUMN_CLASSES[columns]}`}>
             {pageCameras.map((cam) => {
-              const location = cameraLocations.find((l) => l.id === cam.locationId);
-              const eventCount = filteredEvents.filter((e) => e.cameraId === cam.id).length;
-              const isSelected = isCameraPanelOpen && cam.id === focusedCameraId;
+              const location = cameraLocations.find((l) => l.locationId === cam.locationId);
+              const eventCount = filteredEvents.filter((e) => e.cameraId === cam.cameraId).length;
+              const isSelected = isCameraPanelOpen && cam.cameraId === focusedCameraId;
               return (
                 <button
-                  key={cam.id}
+                  key={cam.cameraId}
                   type="button"
-                  onClick={() => openCameraDetails(cam.id)}
+                  onClick={() => openCameraDetails(cam.cameraId)}
                   className={`rounded-lg border bg-white p-3 text-left shadow-sm transition hover:border-navy-500 hover:shadow ${
                     isSelected ? 'border-navy-700 ring-2 ring-navy-100' : 'border-slate-200'
                   }`}
@@ -109,10 +110,10 @@ export const CamerasPage: React.FC = () => {
                         {location?.locationName ?? 'No location assigned'}
                       </div>
                     </div>
-                    <StatusBadge status={cam.status} />
+                    <StatusBadge status={cameraStatusToUi(cam.cameraStatus)} />
                   </div>
                   <div className="mt-2 flex gap-4 text-sm text-slate-600">
-                    <span>Limit {cam.speedLimitKmh} km/h</span>
+                    <span>Limit {cam.speedLimitKmh ?? '—'} km/h</span>
                     <span>
                       {eventCount} {eventCount === 1 ? 'event' : 'events'}
                     </span>

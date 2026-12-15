@@ -1,8 +1,9 @@
 import React, { useMemo } from 'react';
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import { TIMELINE_END_MS, TIMELINE_START_MS } from '../../data/mockData';
+import { TIMELINE_END_MS, TIMELINE_START_MS } from '../../config/app';
 import { formatTimeHms, getSeverityStyles } from '../../utils/formatters';
+import { typeNameLabel } from '../../data/mappings';
 
 const SPEEDS: Array<1 | 2 | 4> = [1, 2, 4];
 
@@ -19,9 +20,10 @@ export const PlaybackBar: React.FC<{ compact?: boolean }> = ({ compact = false }
     playbackSpeed,
     setPlaybackSpeed,
     filteredEvents,
-    eventTypes,
     cameras,
     jumpToEvent,
+    getEventType,
+    getEventSeverity,
   } = useArsas();
 
   const totalSpan = TIMELINE_END_MS - TIMELINE_START_MS;
@@ -121,17 +123,17 @@ export const PlaybackBar: React.FC<{ compact?: boolean }> = ({ compact = false }
         {chronological.map((ev) => {
           const pct = ((new Date(ev.eventTime).getTime() - TIMELINE_START_MS) / totalSpan) * 100;
           if (pct < 0 || pct > 100) return null;
-          const et = eventTypes.find((t) => t.id === ev.eventTypeId);
-          const cam = cameras.find((c) => c.id === ev.cameraId);
+          const et = getEventType(ev);
+          const cam = cameras.find((c) => c.cameraId === ev.cameraId);
           return (
             <button
-              key={ev.id}
+              key={ev.eventId}
               type="button"
               tabIndex={-1}
               onClick={() => jumpToEvent(ev.cameraId, ev.eventTime)}
-              title={`${formatTimeHms(ev.eventTime)} — ${et?.typeName ?? 'Event'} (${cam?.cameraName ?? ev.cameraId})`}
+              title={`${formatTimeHms(ev.eventTime)} — ${(et ? typeNameLabel(et.typeName) : 'Event')} (${cam?.cameraName ?? ev.cameraId})`}
               className="absolute top-0.5 h-3 w-1.5 -translate-x-1/2 rounded-sm"
-              style={{ left: `${pct}%`, backgroundColor: getSeverityStyles(et?.severity ?? 'low').markerBg }}
+              style={{ left: `${pct}%`, backgroundColor: getSeverityStyles(getEventSeverity(ev)).markerBg }}
             />
           );
         })}

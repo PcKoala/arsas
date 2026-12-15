@@ -12,6 +12,7 @@ import {
 import { useArsas } from '../../context/ArsasContext';
 import { NavView } from '../../types/arsas';
 import { SimulatedLabel } from '../ui';
+import { cameraStatusToUi } from '../../data/mappings';
 
 interface SidebarProps {
   isOpenMobile: boolean;
@@ -29,9 +30,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpenMobile, onCloseMobile })
   const { activeView, setActiveView, currentUser, cameras, trafficEvents } = useArsas();
 
   const canSeeSettings = currentUser.role === 'Admin' || currentUser.role === 'Operator';
-  const onlineCount = cameras.filter((c) => c.status === 'online').length;
-  const maintCount = cameras.filter((c) => c.status === 'maintenance').length;
-  const offlineCount = cameras.filter((c) => c.status === 'offline').length;
+  const onlineCount = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'online').length;
+  const maintCount = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'maintenance').length;
+  const offlineCount = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'offline').length;
 
   const items: NavItem[] = [
     { view: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-5 w-5" /> },

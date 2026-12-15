@@ -4,6 +4,7 @@ import { useArsas } from '../../context/ArsasContext';
 import { formatDate, formatTimeHms } from '../../utils/formatters';
 import { Button, Modal, SeverityBadge, StatusBadge } from '../ui';
 import { CameraVideoFeed } from './CameraVideoFeed';
+import { cameraStatusToUi, typeNameLabel } from '../../data/mappings';
 
 export const FullscreenCamModal: React.FC = () => {
   const {
@@ -16,19 +17,20 @@ export const FullscreenCamModal: React.FC = () => {
     togglePlay,
     triggerSnapshot,
     trafficEvents,
-    eventTypes,
     jumpToEvent,
+    getEventType,
+    getEventSeverity,
   } = useArsas();
 
   const camEvents = useMemo(() => {
     if (!focusedCamera) return [];
     return trafficEvents
-      .filter((ev) => ev.cameraId === focusedCamera.id)
+      .filter((ev) => ev.cameraId === focusedCamera.cameraId)
       .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime());
   }, [focusedCamera, trafficEvents]);
 
   if (!isFullscreenModalOpen || !focusedCamera) return null;
-  const location = cameraLocations.find((l) => l.id === focusedCamera.locationId);
+  const location = cameraLocations.find((l) => l.locationId === focusedCamera.locationId);
 
   return (
     <Modal
@@ -46,7 +48,7 @@ export const FullscreenCamModal: React.FC = () => {
           >
             {isPlaying ? 'Pause' : 'Play'}
           </Button>
-          <Button icon={<Download className="h-4 w-4" />} onClick={() => triggerSnapshot(focusedCamera.id)}>
+          <Button icon={<Download className="h-4 w-4" />} onClick={() => triggerSnapshot(focusedCamera.cameraId)}>
             Save snapshot
           </Button>
         </>
@@ -64,16 +66,16 @@ export const FullscreenCamModal: React.FC = () => {
             <div>
               <dt className="text-slate-500">Status</dt>
               <dd className="mt-1">
-                <StatusBadge status={focusedCamera.status} />
+                <StatusBadge status={cameraStatusToUi(focusedCamera.cameraStatus)} />
               </dd>
             </div>
             <div>
               <dt className="text-slate-500">Speed limit</dt>
-              <dd className="mt-1 font-medium text-slate-900">{focusedCamera.speedLimitKmh} km/h</dd>
+              <dd className="mt-1 font-medium text-slate-900">{focusedCamera.speedLimitKmh ?? '—'} km/h</dd>
             </div>
             <div>
               <dt className="text-slate-500">Installed</dt>
-              <dd className="mt-1 text-slate-900">{formatDate(focusedCamera.installationDate)}</dd>
+              <dd className="mt-1 text-slate-900">{focusedCamera.installationDate ? formatDate(focusedCamera.installationDate) : '—'}</dd>
             </div>
             <div>
               <dt className="text-slate-500">Playback time</dt>
@@ -93,21 +95,21 @@ export const FullscreenCamModal: React.FC = () => {
           ) : (
             <ul className="max-h-[60vh] divide-y divide-slate-200 overflow-y-auto">
               {camEvents.map((ev) => {
-                const et = eventTypes.find((t) => t.id === ev.eventTypeId);
+                const et = getEventType(ev);
                 return (
-                  <li key={ev.id}>
+                  <li key={ev.eventId}>
                     <button
                       type="button"
                       onClick={() => jumpToEvent(ev.cameraId, ev.eventTime)}
                       className="w-full px-4 py-3 text-left hover:bg-slate-50"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <SeverityBadge severity={et?.severity ?? 'low'} />
+                        <SeverityBadge severity={getEventSeverity(ev)} />
                         <span className="text-sm text-slate-600 tabular-nums">
                           {formatTimeHms(ev.eventTime)}
                         </span>
                       </div>
-                      <p className="mt-1 text-sm font-medium text-slate-900">{et?.typeName ?? 'Event'}</p>
+                      <p className="mt-1 text-sm font-medium text-slate-900">{(et ? typeNameLabel(et.typeName) : 'Event')}</p>
                       <p className="text-sm text-slate-700">{ev.description}</p>
                     </button>
                   </li>

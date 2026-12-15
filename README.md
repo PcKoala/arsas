@@ -28,7 +28,7 @@ account decides the role; there is no role picker.
 - No email is actually sent; "Send a new code" only shows a message.
 - After 5 wrong codes you are sent back to the sign-in step.
 - Accounts and the code are defined in one place:
-  [`src/config/demoAccounts.ts`](src/config/demoAccounts.ts). If you change them
+  [`src/auth/fakeAuth.ts`](src/auth/fakeAuth.ts). If you change them
   there, update this table too.
 
 > These are demo credentials, checked in the browser and visible in the source.

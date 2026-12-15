@@ -1,13 +1,14 @@
 import React, { useMemo } from 'react';
 import { AlertTriangle, ChevronRight, Gauge, Video, VideoOff } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
-import {
-  EVENT_TYPE_IDS,
-  TIMELINE_START,
-  VIOLATION_EVENT_TYPE_IDS,
-} from '../../data/mockData';
+import { TIMELINE_START } from '../../config/app';
+import { EVENT_TYPE_NAMES } from '../../types/arsas';
 import { formatDate, formatTimeHms, getSeverityStyles, isSameDay } from '../../utils/formatters';
 import { Button, Card, PageHeader, Plate, SeverityBadge, StatusBadge } from '../ui';
+import { cameraStatusToUi, maintenanceStatusToUi, typeNameLabel } from '../../data/mappings';
+
+/** Event types counted as traffic violations, by event_types.type_name. */
+const VIOLATION_TYPE_NAMES: string[] = [EVENT_TYPE_NAMES.speeding, EVENT_TYPE_NAMES.wrongWay];
 
 const StatCard: React.FC<{
   label: string;
@@ -41,7 +42,6 @@ export const OverviewPage: React.FC = () => {
     cameras,
     cameraLocations,
     trafficEvents,
-    eventTypes,
     vehicleDetections,
     cameraMaintenance,
     currentUser,
@@ -49,14 +49,17 @@ export const OverviewPage: React.FC = () => {
     setActiveView,
     setEventsTab,
     openSettings,
+    getEventType,
+    getEventSeverity,
+    getPlate,
   } = useArsas();
 
   // The simulated data covers one day; "today" means that day.
   const today = TIMELINE_START;
 
-  const online = cameras.filter((c) => c.status === 'online');
-  const offline = cameras.filter((c) => c.status === 'offline');
-  const maintenance = cameras.filter((c) => c.status === 'maintenance');
+  const online = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'online');
+  const offline = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'offline');
+  const maintenance = cameras.filter((c) => cameraStatusToUi(c.cameraStatus) === 'maintenance');
   const faulty = [...offline, ...maintenance];
 
   const todaysEvents = useMemo(
@@ -64,23 +67,19 @@ export const OverviewPage: React.FC = () => {
     [trafficEvents, today],
   );
 
-  const violations = todaysEvents.filter((ev) => VIOLATION_EVENT_TYPE_IDS.includes(ev.eventTypeId));
-  const speedingCount = violations.filter((ev) => ev.eventTypeId === EVENT_TYPE_IDS.speeding).length;
+  const typeNameOf = (ev: (typeof trafficEvents)[number]) => getEventType(ev)?.typeName ?? ev.eventType;
+  const violations = todaysEvents.filter((ev) => VIOLATION_TYPE_NAMES.includes(typeNameOf(ev)));
+  const speedingCount = violations.filter((ev) => typeNameOf(ev) === EVENT_TYPE_NAMES.speeding).length;
   const wrongWayCount = violations.length - speedingCount;
 
   const needsAction = useMemo(
     () =>
       todaysEvents
-        .filter((ev) => {
-          const sev = eventTypes.find((t) => t.id === ev.eventTypeId)?.severity ?? 'low';
-          return getSeverityStyles(sev).needsAction;
-        })
+        .filter((ev) => getSeverityStyles(getEventSeverity(ev)).needsAction)
         .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime()),
-    [todaysEvents, eventTypes],
+    [todaysEvents, getEventSeverity],
   );
-  const criticalCount = needsAction.filter(
-    (ev) => eventTypes.find((t) => t.id === ev.eventTypeId)?.severity === 'critical',
-  ).length;
+  const criticalCount = needsAction.filter((ev) => getEventSeverity(ev) === 'critical').length;
 
   const canMaintain = currentUser.role === 'Admin' || currentUser.role === 'Operator';
 
@@ -149,11 +148,11 @@ export const OverviewPage: React.FC = () => {
             ) : (
               <ul className="divide-y divide-slate-200">
                 {needsAction.map((ev) => {
-                  const et = eventTypes.find((t) => t.id === ev.eventTypeId);
-                  const cam = cameras.find((c) => c.id === ev.cameraId);
-                  const det = vehicleDetections.find((d) => d.id === ev.detectionId);
+                  const et = getEventType(ev);
+                  const cam = cameras.find((c) => c.cameraId === ev.cameraId);
+                  const det = vehicleDetections.find((d) => d.detectionId === ev.detectionId);
                   return (
-                    <li key={ev.id}>
+                    <li key={ev.eventId}>
                       <button
                         type="button"
                         onClick={() => openCameraDetails(ev.cameraId, ev.eventTime)}
@@ -165,10 +164,10 @@ export const OverviewPage: React.FC = () => {
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="text-sm font-semibold text-slate-900">
-                              {et?.typeName ?? 'Event'}
+                              {(et ? typeNameLabel(et.typeName) : 'Event')}
                             </span>
-                            <SeverityBadge severity={et?.severity ?? 'low'} />
-                            {det && <Plate plate={det.licensePlate} />}
+                            <SeverityBadge severity={getEventSeverity(ev)} />
+                            {det && <Plate plate={getPlate(det)} />}
                           </span>
                           <span className="mt-1 block text-sm text-slate-700">{ev.description}</span>
                           <span className="mt-0.5 block text-sm text-slate-500">
@@ -202,25 +201,25 @@ export const OverviewPage: React.FC = () => {
             ) : (
               <ul className="divide-y divide-slate-200">
                 {faulty.map((cam) => {
-                  const loc = cameraLocations.find((l) => l.id === cam.locationId);
+                  const loc = cameraLocations.find((l) => l.locationId === cam.locationId);
                   const openJob = cameraMaintenance.find(
-                    (m) => m.cameraId === cam.id && m.status !== 'Completed',
+                    (m) => m.cameraId === cam.cameraId && m.maintenanceStatus !== 'COMPLETED',
                   );
                   return (
-                    <li key={cam.id}>
+                    <li key={cam.cameraId}>
                       <button
                         type="button"
-                        onClick={() => openCameraDetails(cam.id)}
+                        onClick={() => openCameraDetails(cam.cameraId)}
                         className="w-full px-5 py-3.5 text-left hover:bg-slate-50"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-sm font-semibold text-slate-900">{cam.cameraName}</span>
-                          <StatusBadge status={cam.status} />
+                          <StatusBadge status={cameraStatusToUi(cam.cameraStatus)} />
                         </div>
                         <p className="mt-1 text-sm text-slate-600">{loc?.locationName}</p>
                         <p className="mt-1 text-sm text-slate-700">
                           {openJob
-                            ? `${openJob.status}: ${openJob.maintenanceType} (${openJob.technicianName})`
+                            ? `${maintenanceStatusToUi(openJob.maintenanceStatus)}: ${openJob.maintenanceType} (${openJob.technicianName ?? 'unassigned'})`
                             : 'No maintenance job recorded yet.'}
                         </p>
                       </button>

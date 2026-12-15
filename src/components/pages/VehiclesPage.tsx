@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { Lock, Search, Settings } from 'lucide-react';
 import { useArsas } from '../../context/ArsasContext';
 import { getColorHex } from '../../utils/formatters';
+import { typeNameLabel } from '../../data/mappings';
+import type { Vehicle } from '../../types/arsas';
 import {
   Badge,
   Button,
@@ -14,10 +16,10 @@ import {
   thClass,
 } from '../ui';
 
-/** Registry notes that should stand out to an officer. */
-function isAlertNote(notes: string): boolean {
-  const n = notes.toLowerCase();
-  return n.includes('watchlist') || n.includes('stolen') || n.includes('expired');
+/** Vehicles whose registry note should stand out to an officer. */
+function needsAttention(veh: Vehicle): boolean {
+  const n = (veh.notes ?? '').toLowerCase();
+  return veh.isWatchlisted === true || n.includes('stolen') || n.includes('expired');
 }
 
 export const VehiclesPage: React.FC = () => {
@@ -29,14 +31,14 @@ export const VehiclesPage: React.FC = () => {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return vehicles.filter((v) => {
-      if (typeFilter !== 'ALL' && v.vehicleTypeId !== typeFilter) return false;
+      if (typeFilter !== 'ALL' && String(v.vehicleTypeId) !== typeFilter) return false;
       if (!q) return true;
       return (
         v.simulatedIdentifier.toLowerCase().includes(q) ||
-        v.brand.toLowerCase().includes(q) ||
-        v.model.toLowerCase().includes(q) ||
-        v.color.toLowerCase().includes(q) ||
-        v.notes.toLowerCase().includes(q)
+        (v.vehicleBrand ?? '').toLowerCase().includes(q) ||
+        (v.vehicleModel ?? '').toLowerCase().includes(q) ||
+        (v.vehicleColor ?? '').toLowerCase().includes(q) ||
+        (v.notes ?? '').toLowerCase().includes(q)
       );
     });
   }, [vehicles, typeFilter, query]);
@@ -80,8 +82,8 @@ export const VehiclesPage: React.FC = () => {
           >
             <option value="ALL">All vehicle types</option>
             {vehicleTypes.map((vt) => (
-              <option key={vt.id} value={vt.id}>
-                {vt.typeName}
+              <option key={vt.vehicleTypeId} value={vt.vehicleTypeId}>
+                {typeNameLabel(vt.typeName)}
               </option>
             ))}
           </select>
@@ -107,27 +109,25 @@ export const VehiclesPage: React.FC = () => {
               </tr>
             ) : (
               visible.map((veh) => {
-                const vt = vehicleTypes.find((t) => t.id === veh.vehicleTypeId);
-                const sightings = vehicleDetections.filter(
-                  (d) => d.licensePlate.toUpperCase() === veh.simulatedIdentifier.toUpperCase(),
-                ).length;
+                const vt = vehicleTypes.find((t) => t.vehicleTypeId === veh.vehicleTypeId);
+                const sightings = vehicleDetections.filter((d) => d.vehicleId === veh.vehicleId).length;
                 return (
-                  <tr key={veh.id} className="hover:bg-slate-50">
+                  <tr key={veh.vehicleId} className="hover:bg-slate-50">
                     <td className={`${tdClass} whitespace-nowrap`}>
                       <Plate plate={veh.simulatedIdentifier} />
                     </td>
-                    <td className={`${tdClass} whitespace-nowrap`}>{vt?.typeName ?? veh.vehicleTypeId}</td>
+                    <td className={`${tdClass} whitespace-nowrap`}>{vt ? typeNameLabel(vt.typeName) : '—'}</td>
                     <td className={`${tdClass} whitespace-nowrap font-medium text-slate-900`}>
-                      {veh.brand} {veh.model}
+                      {veh.vehicleBrand} {veh.vehicleModel}
                     </td>
                     <td className={`${tdClass} whitespace-nowrap`}>
                       <span className="inline-flex items-center gap-2">
                         <span
                           className="h-3 w-3 rounded-full border border-slate-400"
-                          style={{ backgroundColor: getColorHex(veh.color) }}
+                          style={{ backgroundColor: getColorHex(veh.vehicleColor) }}
                           aria-hidden
                         />
-                        {veh.color}
+                        {veh.vehicleColor}
                       </span>
                     </td>
                     <td className={`${tdClass} whitespace-nowrap`}>
@@ -148,7 +148,7 @@ export const VehiclesPage: React.FC = () => {
                       )}
                     </td>
                     <td className={tdClass}>
-                      {isAlertNote(veh.notes) ? (
+                      {needsAttention(veh) ? (
                         <Badge className="bg-amber-50 text-amber-800 border-amber-200">{veh.notes}</Badge>
                       ) : (
                         veh.notes

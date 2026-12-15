@@ -21,6 +21,14 @@ import {
   thClass,
 } from '../ui';
 import { FormCard, RowActions, scrollToForm } from './shared';
+import {
+  cameraStatusToDb,
+  cameraStatusToUi,
+  severityToDb,
+  severityToUi,
+  typeNameCode,
+  typeNameLabel,
+} from '../../data/mappings';
 
 const TableHead: React.FC<{ columns: string[] }> = ({ columns }) => (
   <thead className="border-b border-slate-200 bg-slate-50">
@@ -44,7 +52,7 @@ const DEFAULT_LNG = '106.8456';
 export const LocationsTab: React.FC = () => {
   const { cameraLocations, addLocation, updateLocation, deleteLocation } = useArsas();
   const formRef = useRef<HTMLFormElement>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [area, setArea] = useState<JakartaArea>('Central Jakarta');
@@ -67,13 +75,14 @@ export const LocationsTab: React.FC = () => {
     if (!name.trim()) return;
     const payload = {
       locationName: name.trim(),
-      description: desc.trim() || 'Monitored road',
+      locationDescription: desc.trim() || 'Monitored road',
       area,
       locationType,
       latitude: Number(lat) || Number(DEFAULT_LAT),
       longitude: Number(lng) || Number(DEFAULT_LNG),
     };
-    if (editingId) updateLocation({ id: editingId, ...payload });
+    const existing = cameraLocations.find((l) => l.locationId === editingId);
+    if (existing) updateLocation({ ...existing, ...payload });
     else addLocation(payload);
     reset();
   };
@@ -82,9 +91,9 @@ export const LocationsTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId ? `Edit location ${editingId}` : 'Add a location'}
-        isEditing={Boolean(editingId)}
-        submitLabel={editingId ? 'Save changes' : 'Add location'}
+        title={editingId != null ? `Edit location ${editingId}` : 'Add a location'}
+        isEditing={editingId != null}
+        submitLabel={editingId != null ? 'Save changes' : 'Add location'}
         onSubmit={submit}
         onCancel={reset}
       >
@@ -139,31 +148,31 @@ export const LocationsTab: React.FC = () => {
         <TableHead columns={['ID', 'Location', 'Area', 'Type', 'Coordinates', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {cameraLocations.map((loc) => (
-            <tr key={loc.id}>
-              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{loc.id}</td>
+            <tr key={loc.locationId}>
+              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{loc.locationId}</td>
               <td className={tdClass}>
                 <div className="font-medium text-slate-900">{loc.locationName}</div>
-                <div className="text-slate-600">{loc.description}</div>
+                <div className="text-slate-600">{loc.locationDescription}</div>
               </td>
               <td className={`${tdClass} whitespace-nowrap`}>{loc.area}</td>
               <td className={`${tdClass} whitespace-nowrap`}>{loc.locationType}</td>
               <td className={`${tdClass} whitespace-nowrap tabular-nums`}>
-                {loc.latitude.toFixed(4)}, {loc.longitude.toFixed(4)}
+                {loc.latitude?.toFixed(4)}, {loc.longitude?.toFixed(4)}
               </td>
               <td className={tdClass}>
                 <RowActions
                   label={loc.locationName}
                   onEdit={() => {
-                    setEditingId(loc.id);
+                    setEditingId(loc.locationId);
                     setName(loc.locationName);
-                    setDesc(loc.description);
-                    setArea(loc.area);
-                    setLocationType(loc.locationType);
-                    setLat(String(loc.latitude));
-                    setLng(String(loc.longitude));
+                    setDesc(loc.locationDescription ?? '');
+                    setArea(loc.area ?? 'Central Jakarta');
+                    setLocationType(loc.locationType ?? 'Main road');
+                    setLat(String(loc.latitude ?? DEFAULT_LAT));
+                    setLng(String(loc.longitude ?? DEFAULT_LNG));
                     scrollToForm(formRef);
                   }}
-                  onDelete={() => deleteLocation(loc.id)}
+                  onDelete={() => deleteLocation(loc.locationId)}
                 />
               </td>
             </tr>
@@ -183,9 +192,9 @@ const TODAY = '2026-12-10';
 export const CamerasTab: React.FC = () => {
   const { cameras, cameraLocations, addCamera, updateCamera, deleteCamera } = useArsas();
   const formRef = useRef<HTMLFormElement>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
-  const [locId, setLocId] = useState(cameraLocations[0]?.id ?? '');
+  const [locId, setLocId] = useState<number | null>(cameraLocations[0]?.locationId ?? null);
   const [status, setStatus] = useState<CameraStatus>('online');
   const [speed, setSpeed] = useState('60');
   const [installDate, setInstallDate] = useState(TODAY);
@@ -199,7 +208,7 @@ export const CamerasTab: React.FC = () => {
   const reset = () => {
     setEditingId(null);
     setName('');
-    setLocId(cameraLocations[0]?.id ?? '');
+    setLocId(cameraLocations[0]?.locationId ?? null);
     setStatus('online');
     setSpeed('60');
     setInstallDate(TODAY);
@@ -209,15 +218,22 @@ export const CamerasTab: React.FC = () => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || streamError) return;
+    const loc = cameraLocations.find((l) => l.locationId === locId);
+    if (!loc) return;
     const payload = {
       cameraName: name.trim(),
-      locationId: locId,
-      status,
+      locationId: loc.locationId,
+      // cameras.location_description is NOT NULL and the coordinates are copied from the location.
+      locationDescription: loc.locationName,
+      latitude: loc.latitude,
+      longitude: loc.longitude,
+      cameraStatus: cameraStatusToDb(status),
       speedLimitKmh: Math.max(10, Number(speed) || 60),
-      installationDate: installDate,
+      installationDate: installDate || null,
       streamUrl: trimmedStream,
     };
-    if (editingId) updateCamera({ id: editingId, ...payload });
+    const existing = cameras.find((c) => c.cameraId === editingId);
+    if (existing) updateCamera({ ...existing, ...payload });
     else addCamera(payload);
     reset();
   };
@@ -226,9 +242,9 @@ export const CamerasTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId ? `Edit camera ${editingId}` : 'Add a camera'}
-        isEditing={Boolean(editingId)}
-        submitLabel={editingId ? 'Save changes' : 'Add camera'}
+        title={editingId != null ? `Edit camera ${editingId}` : 'Add a camera'}
+        isEditing={editingId != null}
+        submitLabel={editingId != null ? 'Save changes' : 'Add camera'}
         onSubmit={submit}
         onCancel={reset}
       >
@@ -239,13 +255,13 @@ export const CamerasTab: React.FC = () => {
         </Field>
         <Field label="Location">
           {(id) => (
-            <select id={id} value={locId} onChange={(e) => setLocId(e.target.value)} className={inputClass}>
+            <select id={id} value={locId ?? ''} onChange={(e) => setLocId(Number(e.target.value))} className={inputClass}>
               {JAKARTA_AREAS.map((a) => (
                 <optgroup key={a} label={a}>
                   {cameraLocations
                     .filter((loc) => loc.area === a)
                     .map((loc) => (
-                      <option key={loc.id} value={loc.id}>
+                      <option key={loc.locationId} value={loc.locationId}>
                         {loc.locationName}
                       </option>
                     ))}
@@ -305,37 +321,37 @@ export const CamerasTab: React.FC = () => {
         <TableHead columns={['ID', 'Camera', 'Location', 'Speed limit', 'Status', 'Video', 'Installed', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {cameras.map((cam) => {
-            const loc = cameraLocations.find((l) => l.id === cam.locationId);
+            const loc = cameraLocations.find((l) => l.locationId === cam.locationId);
             return (
-              <tr key={cam.id}>
-                <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{cam.id}</td>
+              <tr key={cam.cameraId}>
+                <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{cam.cameraId}</td>
                 <td className={`${tdClass} font-medium text-slate-900`}>{cam.cameraName}</td>
                 <td className={tdClass}>
                   <div>{loc?.locationName ?? cam.locationId}</div>
                   <div className="text-slate-500">{loc?.area}</div>
                 </td>
-                <td className={`${tdClass} whitespace-nowrap`}>{cam.speedLimitKmh} km/h</td>
+                <td className={`${tdClass} whitespace-nowrap`}>{cam.speedLimitKmh ?? '—'} km/h</td>
                 <td className={tdClass}>
-                  <StatusBadge status={cam.status} />
+                  <StatusBadge status={cameraStatusToUi(cam.cameraStatus)} />
                 </td>
                 <td className={`${tdClass} whitespace-nowrap`} title={cam.streamUrl || undefined}>
                   {cam.streamUrl?.trim() ? 'Stream' : <span className="text-slate-500">Sample footage</span>}
                 </td>
-                <td className={`${tdClass} whitespace-nowrap`}>{formatDate(cam.installationDate)}</td>
+                <td className={`${tdClass} whitespace-nowrap`}>{cam.installationDate ? formatDate(cam.installationDate) : '—'}</td>
                 <td className={tdClass}>
                   <RowActions
                     label={cam.cameraName}
                     onEdit={() => {
-                      setEditingId(cam.id);
+                      setEditingId(cam.cameraId);
                       setName(cam.cameraName);
                       setLocId(cam.locationId);
-                      setStatus(cam.status);
-                      setSpeed(String(cam.speedLimitKmh));
-                      setInstallDate(cam.installationDate);
+                      setStatus(cameraStatusToUi(cam.cameraStatus));
+                      setSpeed(String(cam.speedLimitKmh ?? 60));
+                      setInstallDate(cam.installationDate ?? '');
                       setStreamUrl(cam.streamUrl ?? '');
                       scrollToForm(formRef);
                     }}
-                    onDelete={() => deleteCamera(cam.id)}
+                    onDelete={() => deleteCamera(cam.cameraId)}
                   />
                 </td>
               </tr>
@@ -354,7 +370,7 @@ export const CamerasTab: React.FC = () => {
 export const VehicleTypesTab: React.FC = () => {
   const { vehicleTypes, addVehicleType, updateVehicleType, deleteVehicleType } = useArsas();
   const formRef = useRef<HTMLFormElement>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
 
@@ -367,8 +383,8 @@ export const VehicleTypesTab: React.FC = () => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const payload = { typeName: name.trim(), description: desc.trim() || 'Vehicle type' };
-    if (editingId) updateVehicleType({ id: editingId, ...payload });
+    const payload = { typeName: typeNameCode(name), description: desc.trim() || 'Vehicle type' };
+    if (editingId != null) updateVehicleType({ vehicleTypeId: editingId, ...payload });
     else addVehicleType(payload);
     reset();
   };
@@ -377,9 +393,9 @@ export const VehicleTypesTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId ? `Edit vehicle type ${editingId}` : 'Add a vehicle type'}
-        isEditing={Boolean(editingId)}
-        submitLabel={editingId ? 'Save changes' : 'Add vehicle type'}
+        title={editingId != null ? `Edit vehicle type ${editingId}` : 'Add a vehicle type'}
+        isEditing={editingId != null}
+        submitLabel={editingId != null ? 'Save changes' : 'Add vehicle type'}
         onSubmit={submit}
         onCancel={reset}
       >
@@ -397,20 +413,20 @@ export const VehicleTypesTab: React.FC = () => {
         <TableHead columns={['ID', 'Name', 'Description', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {vehicleTypes.map((vt) => (
-            <tr key={vt.id}>
-              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{vt.id}</td>
-              <td className={`${tdClass} font-medium text-slate-900`}>{vt.typeName}</td>
+            <tr key={vt.vehicleTypeId}>
+              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{vt.vehicleTypeId}</td>
+              <td className={`${tdClass} font-medium text-slate-900`}>{typeNameLabel(vt.typeName)}</td>
               <td className={tdClass}>{vt.description}</td>
               <td className={tdClass}>
                 <RowActions
-                  label={vt.typeName}
+                  label={typeNameLabel(vt.typeName)}
                   onEdit={() => {
-                    setEditingId(vt.id);
-                    setName(vt.typeName);
-                    setDesc(vt.description);
+                    setEditingId(vt.vehicleTypeId);
+                    setName(typeNameLabel(vt.typeName));
+                    setDesc(vt.description ?? '');
                     scrollToForm(formRef);
                   }}
-                  onDelete={() => deleteVehicleType(vt.id)}
+                  onDelete={() => deleteVehicleType(vt.vehicleTypeId)}
                 />
               </td>
             </tr>
@@ -428,9 +444,9 @@ export const VehicleTypesTab: React.FC = () => {
 export const VehiclesTab: React.FC = () => {
   const { vehicles, vehicleTypes, addVehicle, updateVehicle, deleteVehicle } = useArsas();
   const formRef = useRef<HTMLFormElement>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [plate, setPlate] = useState('');
-  const [typeId, setTypeId] = useState(vehicleTypes[0]?.id ?? '');
+  const [typeId, setTypeId] = useState<number | null>(vehicleTypes[0]?.vehicleTypeId ?? null);
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [color, setColor] = useState('');
@@ -439,7 +455,7 @@ export const VehiclesTab: React.FC = () => {
   const reset = () => {
     setEditingId(null);
     setPlate('');
-    setTypeId(vehicleTypes[0]?.id ?? '');
+    setTypeId(vehicleTypes[0]?.vehicleTypeId ?? null);
     setBrand('');
     setModel('');
     setColor('');
@@ -449,15 +465,18 @@ export const VehiclesTab: React.FC = () => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!plate.trim() || !brand.trim()) return;
+    const trimmedNotes = notes.trim();
     const payload = {
       simulatedIdentifier: plate.trim().toUpperCase().replace(/\s+/g, ' '),
       vehicleTypeId: typeId,
-      brand: brand.trim(),
-      model: model.trim() || 'Unknown',
-      color: color.trim() || 'Unknown',
-      notes: notes.trim() || 'No issues on record',
+      vehicleBrand: brand.trim(),
+      vehicleModel: model.trim() || 'Unknown',
+      vehicleColor: color.trim() || 'Unknown',
+      notes: trimmedNotes || 'No issues on record',
+      isWatchlisted: /watchlist/i.test(trimmedNotes),
     };
-    if (editingId) updateVehicle({ id: editingId, ...payload });
+    const existing = vehicles.find((v) => v.vehicleId === editingId);
+    if (existing) updateVehicle({ ...existing, ...payload });
     else addVehicle(payload);
     reset();
   };
@@ -466,9 +485,9 @@ export const VehiclesTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId ? `Edit vehicle ${editingId}` : 'Add a vehicle'}
-        isEditing={Boolean(editingId)}
-        submitLabel={editingId ? 'Save changes' : 'Add vehicle'}
+        title={editingId != null ? `Edit vehicle ${editingId}` : 'Add a vehicle'}
+        isEditing={editingId != null}
+        submitLabel={editingId != null ? 'Save changes' : 'Add vehicle'}
         onSubmit={submit}
         onCancel={reset}
       >
@@ -479,10 +498,10 @@ export const VehiclesTab: React.FC = () => {
         </Field>
         <Field label="Vehicle type">
           {(id) => (
-            <select id={id} value={typeId} onChange={(e) => setTypeId(e.target.value)} className={inputClass}>
+            <select id={id} value={typeId ?? ''} onChange={(e) => setTypeId(Number(e.target.value))} className={inputClass}>
               {vehicleTypes.map((vt) => (
-                <option key={vt.id} value={vt.id}>
-                  {vt.typeName}
+                <option key={vt.vehicleTypeId} value={vt.vehicleTypeId}>
+                  {typeNameLabel(vt.typeName)}
                 </option>
               ))}
             </select>
@@ -508,32 +527,32 @@ export const VehiclesTab: React.FC = () => {
         <TableHead columns={['Plate', 'Type', 'Make and model', 'Colour', 'Notes', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {vehicles.map((v) => {
-            const vt = vehicleTypes.find((t) => t.id === v.vehicleTypeId);
+            const vt = vehicleTypes.find((t) => t.vehicleTypeId === v.vehicleTypeId);
             return (
-              <tr key={v.id}>
+              <tr key={v.vehicleId}>
                 <td className={`${tdClass} whitespace-nowrap`}>
                   <Plate plate={v.simulatedIdentifier} />
                 </td>
-                <td className={tdClass}>{vt?.typeName ?? v.vehicleTypeId}</td>
+                <td className={tdClass}>{vt ? typeNameLabel(vt.typeName) : '—'}</td>
                 <td className={`${tdClass} whitespace-nowrap font-medium text-slate-900`}>
-                  {v.brand} {v.model}
+                  {v.vehicleBrand} {v.vehicleModel}
                 </td>
-                <td className={tdClass}>{v.color}</td>
+                <td className={tdClass}>{v.vehicleColor}</td>
                 <td className={tdClass}>{v.notes}</td>
                 <td className={tdClass}>
                   <RowActions
                     label={v.simulatedIdentifier}
                     onEdit={() => {
-                      setEditingId(v.id);
+                      setEditingId(v.vehicleId);
                       setPlate(v.simulatedIdentifier);
                       setTypeId(v.vehicleTypeId);
-                      setBrand(v.brand);
-                      setModel(v.model);
-                      setColor(v.color);
-                      setNotes(v.notes);
+                      setBrand(v.vehicleBrand ?? '');
+                      setModel(v.vehicleModel ?? '');
+                      setColor(v.vehicleColor ?? '');
+                      setNotes(v.notes ?? '');
                       scrollToForm(formRef);
                     }}
-                    onDelete={() => deleteVehicle(v.id)}
+                    onDelete={() => deleteVehicle(v.vehicleId)}
                   />
                 </td>
               </tr>
@@ -552,7 +571,7 @@ export const VehiclesTab: React.FC = () => {
 export const EventTypesTab: React.FC = () => {
   const { eventTypes, addEventType, updateEventType, deleteEventType } = useArsas();
   const formRef = useRef<HTMLFormElement>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [severity, setSeverity] = useState<EventSeverity>('medium');
@@ -567,8 +586,12 @@ export const EventTypesTab: React.FC = () => {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const payload = { typeName: name.trim(), description: desc.trim() || 'Camera event', severity };
-    if (editingId) updateEventType({ id: editingId, ...payload });
+    const payload = {
+      typeName: typeNameCode(name),
+      description: desc.trim() || 'Camera event',
+      severity: severityToDb(severity),
+    };
+    if (editingId != null) updateEventType({ eventTypeId: editingId, ...payload });
     else addEventType(payload);
     reset();
   };
@@ -577,9 +600,9 @@ export const EventTypesTab: React.FC = () => {
     <div className="space-y-4">
       <FormCard
         ref={formRef}
-        title={editingId ? `Edit event type ${editingId}` : 'Add an event type'}
-        isEditing={Boolean(editingId)}
-        submitLabel={editingId ? 'Save changes' : 'Add event type'}
+        title={editingId != null ? `Edit event type ${editingId}` : 'Add an event type'}
+        isEditing={editingId != null}
+        submitLabel={editingId != null ? 'Save changes' : 'Add event type'}
         onSubmit={submit}
         onCancel={reset}
       >
@@ -589,6 +612,7 @@ export const EventTypesTab: React.FC = () => {
         <Field label="Priority" hint="High and Critical events appear under 'Events that need action'.">
           {(id) => (
             <select id={id} value={severity} onChange={(e) => setSeverity(e.target.value as EventSeverity)} className={inputClass}>
+              <option value="info">Info</option>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
@@ -605,24 +629,24 @@ export const EventTypesTab: React.FC = () => {
         <TableHead columns={['ID', 'Event type', 'Priority', 'Description', 'Actions']} />
         <tbody className="divide-y divide-slate-200">
           {eventTypes.map((et) => (
-            <tr key={et.id}>
-              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{et.id}</td>
-              <td className={`${tdClass} font-medium text-slate-900`}>{et.typeName}</td>
+            <tr key={et.eventTypeId}>
+              <td className={`${tdClass} whitespace-nowrap text-slate-600`}>{et.eventTypeId}</td>
+              <td className={`${tdClass} font-medium text-slate-900`}>{typeNameLabel(et.typeName)}</td>
               <td className={tdClass}>
-                <SeverityBadge severity={et.severity} />
+                <SeverityBadge severity={severityToUi(et.severity)} />
               </td>
               <td className={tdClass}>{et.description}</td>
               <td className={tdClass}>
                 <RowActions
-                  label={et.typeName}
+                  label={typeNameLabel(et.typeName)}
                   onEdit={() => {
-                    setEditingId(et.id);
-                    setName(et.typeName);
-                    setDesc(et.description);
-                    setSeverity(et.severity);
+                    setEditingId(et.eventTypeId);
+                    setName(typeNameLabel(et.typeName));
+                    setDesc(et.description ?? '');
+                    setSeverity(severityToUi(et.severity));
                     scrollToForm(formRef);
                   }}
-                  onDelete={() => deleteEventType(et.id)}
+                  onDelete={() => deleteEventType(et.eventTypeId)}
                 />
               </td>
             </tr>

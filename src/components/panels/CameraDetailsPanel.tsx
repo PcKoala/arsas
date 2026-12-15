@@ -5,6 +5,7 @@ import { formatDate, formatTimeHms, nearestTo } from '../../utils/formatters';
 import { CameraVideoFeed } from '../common/CameraVideoFeed';
 import { Button, SeverityBadge, SlideOver, StatusBadge } from '../ui';
 import { PlaybackBar } from './PlaybackBar';
+import { cameraStatusToUi, typeNameLabel } from '../../data/mappings';
 
 export const CameraDetailsPanel: React.FC = () => {
   const {
@@ -14,17 +15,18 @@ export const CameraDetailsPanel: React.FC = () => {
     cameraLocations,
     seekTimeMs,
     trafficEvents,
-    eventTypes,
     triggerSnapshot,
     setFullscreenModalOpen,
     jumpToEvent,
+    getEventType,
+    getEventSeverity,
   } = useArsas();
 
   const camEvents = useMemo(
     () =>
       focusedCamera
         ? trafficEvents
-            .filter((e) => e.cameraId === focusedCamera.id)
+            .filter((e) => e.cameraId === focusedCamera.cameraId)
             .sort((a, b) => new Date(b.eventTime).getTime() - new Date(a.eventTime).getTime())
         : [],
     [focusedCamera, trafficEvents],
@@ -38,7 +40,7 @@ export const CameraDetailsPanel: React.FC = () => {
       : undefined;
 
   if (!focusedCamera) return null;
-  const location = cameraLocations.find((l) => l.id === focusedCamera.locationId);
+  const location = cameraLocations.find((l) => l.locationId === focusedCamera.locationId);
 
   return (
     <SlideOver
@@ -59,7 +61,7 @@ export const CameraDetailsPanel: React.FC = () => {
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
               icon={<Download className="h-4 w-4" />}
-              onClick={() => triggerSnapshot(focusedCamera.id)}
+              onClick={() => triggerSnapshot(focusedCamera.cameraId)}
             >
               Save snapshot
             </Button>
@@ -76,16 +78,16 @@ export const CameraDetailsPanel: React.FC = () => {
           <div>
             <dt className="text-slate-500">Status</dt>
             <dd className="mt-1">
-              <StatusBadge status={focusedCamera.status} />
+              <StatusBadge status={cameraStatusToUi(focusedCamera.cameraStatus)} />
             </dd>
           </div>
           <div>
             <dt className="text-slate-500">Speed limit</dt>
-            <dd className="mt-1 font-medium text-slate-900">{focusedCamera.speedLimitKmh} km/h</dd>
+            <dd className="mt-1 font-medium text-slate-900">{focusedCamera.speedLimitKmh ?? '—'} km/h</dd>
           </div>
           <div>
             <dt className="text-slate-500">Camera ID</dt>
-            <dd className="mt-1 text-slate-900">{focusedCamera.id}</dd>
+            <dd className="mt-1 text-slate-900">{focusedCamera.cameraId}</dd>
           </div>
           {location && (
             <>
@@ -101,14 +103,14 @@ export const CameraDetailsPanel: React.FC = () => {
           )}
           <div>
             <dt className="text-slate-500">Installed</dt>
-            <dd className="mt-1 text-slate-900">{formatDate(focusedCamera.installationDate)}</dd>
+            <dd className="mt-1 text-slate-900">{focusedCamera.installationDate ? formatDate(focusedCamera.installationDate) : '—'}</dd>
           </div>
           {location && (
             <div className="col-span-2">
               <dt className="text-slate-500">Location</dt>
-              <dd className="mt-1 text-slate-900">{location.description}</dd>
+              <dd className="mt-1 text-slate-900">{location.locationDescription}</dd>
               <dd className="text-slate-600 tabular-nums">
-                {location.latitude.toFixed(4)}, {location.longitude.toFixed(4)}
+                {location.latitude?.toFixed(4)}, {location.longitude?.toFixed(4)}
               </dd>
             </div>
           )}
@@ -127,10 +129,10 @@ export const CameraDetailsPanel: React.FC = () => {
           ) : (
             <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200">
               {camEvents.map((ev) => {
-                const et = eventTypes.find((t) => t.id === ev.eventTypeId);
-                const isCurrent = nearestEvent?.id === ev.id;
+                const et = getEventType(ev);
+                const isCurrent = nearestEvent?.eventId === ev.eventId;
                 return (
-                  <li key={ev.id}>
+                  <li key={ev.eventId}>
                     <button
                       type="button"
                       onClick={() => jumpToEvent(ev.cameraId, ev.eventTime)}
@@ -139,9 +141,9 @@ export const CameraDetailsPanel: React.FC = () => {
                       <div className="flex items-center justify-between gap-2">
                         <span className="flex items-center gap-2">
                           <span className="text-sm font-medium text-slate-900">
-                            {et?.typeName ?? 'Event'}
+                            {(et ? typeNameLabel(et.typeName) : 'Event')}
                           </span>
-                          <SeverityBadge severity={et?.severity ?? 'low'} />
+                          <SeverityBadge severity={getEventSeverity(ev)} />
                         </span>
                         <span className="text-sm text-slate-600 tabular-nums">
                           {formatTimeHms(ev.eventTime)}
