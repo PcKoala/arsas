@@ -220,12 +220,28 @@ export interface SimulatorSession {
 
 export type UserRole = 'Admin' | 'Operator' | 'Viewer';
 
+/** profiles.role */
+export type DbUserRole = 'admin' | 'operator' | 'viewer';
+
+/** The signed-in user, from profiles (role is never taken from user_metadata). */
 export interface UserProfile {
+  /** auth.users.id / profiles.id */
+  id: string;
   name: string;
   role: UserRole;
   email: string;
-  /** EXTRA (not in DB): staff badge shown in the top bar. */
+  /** profiles.badge_id: staff badge shown in the top bar. */
   badgeId?: string;
+}
+
+/** profiles, as listed in Settings → Users. role null means "waiting for access". */
+export interface AppUser {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  badgeId: string | null;
+  role: UserRole | null;
+  createdAt: string;
 }
 
 export type NavView = 'overview' | 'cams' | 'map' | 'events' | 'vehicles' | 'settings';
@@ -239,7 +255,8 @@ export type SettingsTab =
   | 'vehicles'
   | 'event-types'
   | 'simulation'
-  | 'maintenance';
+  | 'maintenance'
+  | 'users';
 
 /** Settings tabs an Operator may open. Admins may open every tab. */
 export const OPERATOR_SETTINGS_TABS: SettingsTab[] = ['simulation', 'maintenance'];

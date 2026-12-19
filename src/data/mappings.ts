@@ -9,8 +9,10 @@ import type {
   DbMaintenanceStatus,
   DbSessionStatus,
   DbSeverity,
+  DbUserRole,
   EventSeverity,
   MaintenanceStatus,
+  UserRole,
 } from '../types/arsas';
 
 function invert<K extends string, V extends string>(map: Record<K, V>): Record<V, K> {
@@ -91,3 +93,17 @@ export function typeNameCode(label: string): string {
     .replace(/^_+|_+$/g, '')
     .toUpperCase();
 }
+
+// User role (profiles.role) -------------------------------------------------------
+
+const USER_ROLE_TO_UI: Record<DbUserRole, UserRole> = {
+  admin: 'Admin',
+  operator: 'Operator',
+  viewer: 'Viewer',
+};
+const USER_ROLE_TO_DB = invert(USER_ROLE_TO_UI);
+
+/** null (no role yet) stays null. */
+export const userRoleToUi = (r: string | null): UserRole | null =>
+  r && r in USER_ROLE_TO_UI ? USER_ROLE_TO_UI[r as DbUserRole] : null;
+export const userRoleToDb = (r: UserRole | null): DbUserRole | null => (r ? USER_ROLE_TO_DB[r] : null);

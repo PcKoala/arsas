@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import * as api from '../data/api';
@@ -13,7 +14,8 @@ import {
   maintenanceStatusToDb,
   severityToUi,
 } from '../data/mappings';
-import { ROLE_DESCRIPTIONS, SIGNED_OUT_PROFILE, signOut } from '../auth/fakeAuth';
+import { ROLE_DESCRIPTIONS, isFreshSignIn } from '../auth/auth';
+import { LoadErrorScreen, LoadingScreen } from '../components/auth/StatusScreens';
 import { INITIAL_SEEK_MS, TIMELINE_END_MS, TIMELINE_START_MS } from '../config/app';
 import {
   Camera,
@@ -44,13 +46,11 @@ import { cameraShortName, formatTimeHms, toWibIso } from '../utils/formatters';
 
 interface ArsasContextValue {
   // Auth & RBAC
-  isAuthenticated: boolean;
   /** True right after a successful sign-in until the intro has played (never after a refresh). */
   showIntro: boolean;
   dismissIntro: () => void;
+  /** The signed-in user; name and role come from public.profiles. */
   currentUser: UserProfile;
-  /** Signs in with a profile verified by src/auth/fakeAuth.ts; the profile decides the role. */
-  login: (profile: UserProfile) => void;
   logout: () => void;
 
   // Navigation
@@ -180,7 +180,7 @@ function isViewAllowedForRole(view: NavView, role: UserRole): boolean {
 }
 
 function isSettingsTabAllowed(tab: SettingsTab, role: UserRole): boolean {
-  if (role === 'Admin') return true;
+  if (role === 'Admin') return true; // includes Users, which is Admin only
   if (role === 'Operator') return OPERATOR_SETTINGS_TABS.includes(tab);
   return false;
 }
@@ -192,18 +192,27 @@ function defaultSettingsTab(role: UserRole): SettingsTab {
 const byTimeDesc = <T,>(get: (row: T) => string) => (a: T, b: T) =>
   new Date(get(b)).getTime() - new Date(get(a)).getTime();
 
-export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [showIntro, setShowIntro] = useState(false);
+interface ArsasProviderProps {
+  /** A user with a role (src/auth/AuthGate.tsx renders the provider only for them). */
+  user: UserProfile;
+  /** Signs out; an optional message is shown on the login screen. */
+  onSignOut: (message?: string) => void;
+  children: React.ReactNode;
+}
+
+export const ArsasProvider: React.FC<ArsasProviderProps> = ({ user: currentUser, onSignOut, children }) => {
+  // The intro and welcome toast play after a sign-in from the login screen, not after a reload.
+  const [showIntro, setShowIntro] = useState(isFreshSignIn);
   const dismissIntro = useCallback(() => setShowIntro(false), []);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(SIGNED_OUT_PROFILE);
   const [activeView, setActiveViewState] = useState<NavView>('overview');
   const [eventsTab, setEventsTab] = useState<EventsTab>('log');
-  const [settingsTab, setSettingsTabState] = useState<SettingsTab>('cameras');
+  const [settingsTab, setSettingsTabState] = useState<SettingsTab>(() => defaultSettingsTab(currentUser.role));
   const [isFiltersOpen, setFiltersOpen] = useState(false);
   const [isCameraPanelOpen, setCameraPanelOpen] = useState(false);
 
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [cameraLocations, setCameraLocations] = useState<CameraLocation[]>([]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [vehicleTypes, setVehicleTypes] = useState<VehicleType[]>([]);
@@ -265,8 +274,11 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError(null);
     void (async () => {
-      const [locs, cams, vts, vehs, ets, dets, media, evs, sessions, maint] = await Promise.all([
+      let results;
+      try {
+        results = await Promise.all([
         api.getCameraLocations(),
         api.getCameras(),
         api.getVehicleTypes(),
@@ -277,8 +289,18 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         api.getEvents(),
         api.getSessions(),
         api.getMaintenance(),
-      ]);
+        ]);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof api.DataError && err.kind === 'session') {
+          onSignOut(err.message);
+          return;
+        }
+        setLoadError(err instanceof Error ? err.message : String(err));
+        return;
+      }
       if (cancelled) return;
+      const [locs, cams, vts, vehs, ets, dets, media, evs, sessions, maint] = results;
       setCameraLocations(locs);
       setCameras(cams);
       setVehicleTypes(vts);
@@ -297,7 +319,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadAttempt, onSignOut]);
 
   /** Runs a data-layer call; a DataError becomes a warning toast. Returns false on failure. */
   const run = useCallback(
@@ -306,6 +328,10 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await action();
         return true;
       } catch (err) {
+        if (err instanceof api.DataError && err.kind === 'session') {
+          onSignOut(err.message);
+          return false;
+        }
         addToast({
           title: failTitle,
           description: err instanceof Error ? err.message : String(err),
@@ -314,7 +340,7 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return false;
       }
     },
-    [addToast],
+    [addToast, onSignOut],
   );
 
   // ---------------------------------------------------------------------------
@@ -373,33 +399,22 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Auth & navigation
   // ---------------------------------------------------------------------------
 
-  const login = useCallback(
-    (profile: UserProfile) => {
-      const { role } = profile;
-      setCurrentUser(profile);
-      setActiveViewState('overview');
-      setSettingsTabState(defaultSettingsTab(role));
-      setIsAuthenticated(true);
-      setShowIntro(true);
-      addToast({
-        title: `Signed in as ${profile.name} (${role})`,
-        description: ROLE_DESCRIPTIONS[role],
-        variant: 'info',
-      });
-    },
-    [addToast],
-  );
+  // Welcome toast once per sign-in (StrictMode runs effects twice in development).
+  const welcomed = useRef(false);
+  useEffect(() => {
+    if (!showIntro || welcomed.current) return;
+    welcomed.current = true;
+    addToast({
+      title: `Signed in as ${currentUser.name} (${currentUser.role})`,
+      description: ROLE_DESCRIPTIONS[currentUser.role],
+      variant: 'info',
+    });
+  }, [showIntro, currentUser, addToast]);
 
   const logout = useCallback(() => {
-    void signOut();
     setIsPlaying(false);
-    setFiltersOpen(false);
-    setCameraPanelOpen(false);
-    setFullscreenModalOpen(false);
-    setEvidenceDetectionId(null);
-    setIsAuthenticated(false);
-    setShowIntro(false);
-  }, []);
+    onSignOut();
+  }, [onSignOut]);
 
   const setActiveView = useCallback(
     (view: NavView) => {
@@ -895,6 +910,16 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     );
     const plate = sampleVehicle.simulatedIdentifier;
 
+    // Simulated vehicles are saved at most one every 3 seconds; extra clicks wait in a short queue.
+    const waiting = api.pendingSimulatedWrites();
+    if (waiting > 0) {
+      addToast({
+        title: 'Simulated vehicle queued',
+        description: `${waiting} ahead of it; one vehicle is saved every ${api.SIMULATOR_MIN_INTERVAL_MS / 1000} seconds.`,
+        variant: 'info',
+      });
+    }
+
     void run('Could not add simulated vehicle', async () => {
       await api.recordSimulatedDetection({
         cameraId: targetCam.cameraId,
@@ -969,11 +994,9 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const value: ArsasContextValue = {
-    isAuthenticated,
     showIntro,
     dismissIntro,
     currentUser,
-    login,
     logout,
     activeView,
     setActiveView,
@@ -1066,8 +1089,16 @@ export const ArsasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     triggerSnapshot,
   };
 
-  // The mock data layer answers within a tick; render nothing until the first load is in.
-  if (!isLoaded) return null;
+  if (loadError) {
+    return (
+      <LoadErrorScreen
+        message={loadError}
+        onRetry={() => setLoadAttempt((n) => n + 1)}
+        onSignOut={() => onSignOut()}
+      />
+    );
+  }
+  if (!isLoaded) return <LoadingScreen message="Loading cameras, vehicles and events…" />;
 
   return <ArsasContext.Provider value={value}>{children}</ArsasContext.Provider>;
 };

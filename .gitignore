@@ -4,3 +4,7 @@ dist/
 *.log
 .env
 .env.*
+!.env.example
+
+# Raw database dump from a local test database: keep out of git
+db/test_db_localhost-*.sql

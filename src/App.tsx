@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { LoginScreen } from './components/auth/LoginScreen';
+import { AuthGate } from './auth/AuthGate';
 import { EvidencePreviewModal } from './components/common/EvidencePreviewModal';
 import { FullscreenCamModal } from './components/common/FullscreenCamModal';
 import { ToastContainer } from './components/common/ToastContainer';
@@ -13,23 +13,14 @@ import { SettingsPage } from './components/pages/SettingsPage';
 import { VehiclesPage } from './components/pages/VehiclesPage';
 import { CameraDetailsPanel } from './components/panels/CameraDetailsPanel';
 import { FiltersPanel } from './components/panels/FiltersPanel';
-import { ArsasProvider, useArsas } from './context/ArsasContext';
+import { useArsas } from './context/ArsasContext';
 
 // The map library is large, so the Map page is loaded only when it is opened.
 const MapPage = lazy(() => import('./components/pages/MapPage'));
 
 const ArsasWorkspace: React.FC = () => {
-  const { isAuthenticated, activeView, currentUser } = useArsas();
+  const { activeView, currentUser } = useArsas();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-
-  if (!isAuthenticated) {
-    return (
-      <>
-        <LoginScreen />
-        <ToastContainer />
-      </>
-    );
-  }
 
   const renderPage = () => {
     switch (activeView) {
@@ -80,9 +71,10 @@ const ArsasWorkspace: React.FC = () => {
 
 export function App() {
   return (
-    <ArsasProvider>
+    // Login, sign-up and "waiting for access" screens; the workspace only for users with a role.
+    <AuthGate>
       <ArsasWorkspace />
-    </ArsasProvider>
+    </AuthGate>
   );
 }
 

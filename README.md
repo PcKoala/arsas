@@ -1,8 +1,29 @@
 # ARSAS — Road Surveillance Audit System (prototype)
 
-A **frontend-only presentation prototype**. There is no backend or database: all
-cameras, vehicles, events and accounts are demo data held in the browser, and
-changes are lost when the page is reloaded.
+A frontend prototype backed by **Supabase** (Postgres, Auth and row level
+security). The browser talks to Supabase directly with supabase-js; there is no
+custom backend. Cameras, vehicles and events are simulated data on real Jakarta
+roads.
+
+## Set up the database
+
+Run the files in `db/migrations/` once, in order, in the Supabase SQL editor of
+an empty project:
+
+| File               | What it does                                                        |
+| ------------------ | ------------------------------------------------------------------- |
+| `001_schema.sql`   | Tables, keys and indexes (from the team's database dump)             |
+| `002_changes.sql`  | `traffic_events.camera_id`, extra columns, two database functions    |
+| `003_auth.sql`     | `profiles` (name, badge, role) and the sign-up trigger              |
+| `004_rls.sql`      | Row level security: who may read and write what                     |
+| `005_seed.sql`     | Demonstration data                                                  |
+
+## Configure the app
+
+Copy `.env.example` to `.env` and fill in the project URL and the **anon /
+publishable** key (Supabase → Project Settings → API). Never put the
+service_role / secret key in `.env`: everything in `VITE_` variables is sent
+to the browser, and the app refuses to start with a secret key.
 
 ## Run it
 
@@ -12,28 +33,35 @@ npm run dev      # http://localhost:5173
 npm run build    # type-check and production build into dist/
 ```
 
-## Demo sign-in
+## Accounts and roles
 
-Sign in with an email and password, then enter the verification code. The
-account decides the role; there is no role picker.
+- Anyone can create an account (name, email, password) from the login screen.
+  A new account has **no role** and sees only "Your account is waiting for
+  access" until an Admin gives it one in **Settings → Users**.
+- The first Admin is set once in the SQL editor, after signing up:
 
-| Role     | Email                        | Password             | Can do                                                   |
-| -------- | ---------------------------- | -------------------- | -------------------------------------------------------- |
-| Admin    | `dewi.lestari@arsas.example` | `Admin-Demo-2026`    | Everything, including all Settings tabs                  |
-| Operator | `andi.saputra@arsas.example` | `Operator-Demo-2026` | View everything; Settings → Simulation and Maintenance   |
-| Viewer   | `rina.hartono@arsas.example` | `Viewer-Demo-2026`   | View only; no Settings                                   |
+  ```sql
+  UPDATE public.profiles SET role = 'admin' WHERE email = 'you@example.com';
+  ```
 
-**Verification code (all accounts): `246810`**
+| Role     | Can do                                                                  |
+| -------- | ----------------------------------------------------------------------- |
+| Admin    | Everything: master data, all Settings tabs, user roles (not their own)  |
+| Operator | View everything; run simulations, record maintenance, set camera status |
+| Viewer   | View only                                                               |
 
-- No email is actually sent; "Send a new code" only shows a message.
-- After 5 wrong codes you are sent back to the sign-in step.
-- Accounts and the code are defined in one place:
-  [`src/auth/fakeAuth.ts`](src/auth/fakeAuth.ts). If you change them
-  there, update this table too.
+- Roles are read from `public.profiles`, never from data the user can edit,
+  and enforced by the database (`004_rls.sql`), not only by the screens.
+- Users are signed out after 15 minutes without mouse, keyboard or touch input.
+- If Supabase asks new users to confirm their email (Authentication →
+  Providers → Email), they sign in after opening the confirmation link.
 
-> These are demo credentials, checked in the browser and visible in the source.
-> They are not a security measure. A real deployment needs server-side
-> authentication and authorisation.
+## Simulation
+
+Settings → Simulation starts a session (a `simulator_sessions` row). Each
+"Add simulated vehicle" writes a detection, its evidence image and a traffic
+event in one transaction. At most one vehicle is saved every 3 seconds; a few
+extra clicks wait in a queue. Stopping the session sets its end time.
 
 ## Camera view
 

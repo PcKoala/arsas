@@ -9,6 +9,7 @@ import {
   VehicleTypesTab,
 } from '../settings/MasterDataTabs';
 import { MaintenanceTab, SimulationTab } from '../settings/OperationsTabs';
+import { UsersTab } from '../settings/UsersTab';
 import { PageHeader, Tabs } from '../ui';
 
 const ALL_TABS: Array<{ id: SettingsTab; label: string }> = [
@@ -19,9 +20,10 @@ const ALL_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'event-types', label: 'Event Types' },
   { id: 'simulation', label: 'Simulation' },
   { id: 'maintenance', label: 'Maintenance' },
+  { id: 'users', label: 'Users' },
 ];
 
-/** Admin sees every tab; Operator sees Simulation and Maintenance only. */
+/** Admin sees every tab (Users is Admin only); Operator sees Simulation and Maintenance only. */
 export const SettingsPage: React.FC = () => {
   const { currentUser, settingsTab, setSettingsTab, canAccessSettingsTab } = useArsas();
   const tabs = ALL_TABS.filter((t) => canAccessSettingsTab(t.id));
@@ -43,6 +45,8 @@ export const SettingsPage: React.FC = () => {
         return <SimulationTab />;
       case 'maintenance':
         return <MaintenanceTab />;
+      case 'users':
+        return <UsersTab />;
       default:
         return null;
     }
@@ -54,7 +58,7 @@ export const SettingsPage: React.FC = () => {
         title="Settings"
         description={
           currentUser.role === 'Admin'
-            ? 'Manage locations, cameras, vehicles, event types, simulation and maintenance. Changes apply immediately.'
+            ? 'Manage locations, cameras, vehicles, event types, simulation, maintenance and user access. Changes apply immediately.'
             : 'Run simulations and record camera maintenance.'
         }
       />
